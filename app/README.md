@@ -15,6 +15,9 @@ locales (Android resources, `res/values` / `res/values-ru`).
   log streaming, Stop, binary installation.
 - `res/values/strings.xml` — English strings (105 keys);
   `res/values-ru/strings.xml` — Russian translation (same 105 keys).
+- `res/mipmap-*` — launcher icon: legacy PNGs per density plus an adaptive icon
+  (`mipmap-anydpi-v26/ic_launcher.xml`, white background, chip glyph foreground
+  and a monochrome layer for themed icons); `icon.png` is a 512px preview.
 - `assets/lpe` — the exploit itself, `659672` B,
   sha256 `128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c`.
 - `libs/*.jar` — Shizuku API **13.1.0** (`api`, `provider`, `aidl`, `shared`):
