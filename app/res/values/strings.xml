@@ -61,6 +61,7 @@
     <string name="btn_clear">Clear</string>
     <string name="btn_close">Close</string>
     <string name="btn_cancel">Cancel</string>
+    <string name="btn_save">Save</string>
 
     <!-- Log dialog and sharing -->
     <string name="log_title">Log</string>
@@ -117,7 +118,7 @@
     <string name="confirm_title_run">Get root?</string>
     <string name="confirm_what_probe">probe (read-only)</string>
     <string name="confirm_what_run">run (gain root)</string>
-    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nmarker: %3$s\nlpe: %4$s B\n\nRun lpe %5$s?</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nmarker: %3$s\nlpe: %4$s B\nmanager: %5$s\n\nRun lpe %6$s?</string>
 
     <!-- Errors -->
     <string name="busy_installing">Installing…</string>
@@ -127,4 +128,23 @@
     <string name="error_prepare_bin">failed to prepare %1$s (sha=%2$s)</string>
     <string name="error_ksu_loaded">kernelsu is already loaded — late-load will be a no-op; a reboot or the KSU already loaded switch is needed</string>
     <string name="error_boot_ran">already launched on this boot; a reboot or the Repeat on this boot switch is needed</string>
+
+    <!-- Root manager selection -->
+    <string name="action_manager">Root manager</string>
+    <string name="action_manager_sub">used for ksud late-load</string>
+    <string name="label_manager">Root manager</string>
+    <string name="manager_auto">Auto (detect installed)</string>
+    <string name="manager_auto_sub">first installed manager from the list</string>
+    <string name="manager_custom">Custom package…</string>
+    <string name="manager_custom_sub">enter the manager package name</string>
+    <string name="manager_dialog_title">Root manager</string>
+    <string name="manager_dialog_sub">ksud is taken from this manager\'s APK</string>
+    <string name="manager_custom_title">Manager package</string>
+    <string name="manager_custom_hint">com.example.manager</string>
+    <string name="manager_custom_invalid">invalid package name</string>
+    <string name="manager_auto_detected">Auto · %1$s</string>
+    <string name="manager_auto_none">Auto · none detected</string>
+    <string name="manager_selected_installed">%1$s · installed</string>
+    <string name="manager_selected_missing">%1$s · not installed</string>
+    <string name="glyph_check">✓</string>
 </resources>

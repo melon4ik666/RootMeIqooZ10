@@ -17,6 +17,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.InputType;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -29,6 +30,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -43,10 +45,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -73,6 +78,23 @@ public class MainActivity extends Activity {
     private static final String MARKER = DIR + "/.last-run-boot";
     private static final String PIDF = DIR + "/.run.pid";
     private static final String LOGDIR = DIR + "/logs";
+    private static final String PKG_FILE = "/data/local/tmp/su_manager_pkg";
+
+    /**
+     * KernelSU-family managers, in auto-detect order.  GhostLock only probes
+     * its four packages; we keep those and add the other popular forks.
+     * The exploit reads the chosen package from PKG_FILE.
+     */
+    private static final String[][] MANAGERS = {
+            {"KernelSU", "me.weishu.kernelsu"},
+            {"KernelSU Next", "com.rifsxd.ksunext"},
+            {"FinaSU", "me.yuki.fina"},
+            {"SukiSU Ultra", "com.sukisu.nova"},
+            {"SukiSU Ultra (legacy)", "com.sukisu.ultra"},
+            {"ReSukiSU", "com.resukisu.resukisu"},
+            {"KowSU / SuperManager", "com.kowx712.supermanager"},
+            {"KernelSU (debug)", "me.weishu.kernelsu.pr"},
+    };
 
     /** sha256 of the lpe binary embedded in assets/lpe */
     private static final String ASSET_SHA =
@@ -118,7 +140,9 @@ public class MainActivity extends Activity {
     private TextView vMarker;
     private TextView vLpe;
     private TextView vShell;
+    private TextView vManager;
     private Button btnPrimary;
+    private View rowManager;
     private View rowProbe;
     private View rowInstall;
     private Switch swShowLog;
@@ -148,6 +172,7 @@ public class MainActivity extends Activity {
     private volatile String stSha = "";
     private volatile String stSize = "";
     private volatile String stModel = "";
+    private volatile Set<String> stManagers = Collections.emptySet();
     private volatile String stKernel = "";
     private volatile String stUid = "";
     private volatile String stCtx = "";
@@ -310,6 +335,7 @@ public class MainActivity extends Activity {
         vMarker = infoRow(info, getString(R.string.label_marker));
         vLpe = infoRow(info, getString(R.string.label_lpe));
         vShell = infoRow(info, getString(R.string.label_shell));
+        vManager = infoRow(info, getString(R.string.label_manager));
 
         LinearLayout settings = card(content);
         swShowLog = switchRow(settings, getString(R.string.switch_show_log),
@@ -324,6 +350,8 @@ public class MainActivity extends Activity {
                 getString(R.string.switch_repeat_boot_sub), false, null);
 
         LinearLayout actions = card(content);
+        rowManager = actionRow(actions, getString(R.string.action_manager), managerSummary(),
+                v -> showManagerDialog());
         actionRow(actions, getString(R.string.action_more), getString(R.string.action_more_sub),
                 v -> openLogDialog());
         rowProbe = actionRow(actions, getString(R.string.action_probe), getString(R.string.action_probe_sub),
@@ -845,6 +873,11 @@ public class MainActivity extends Activity {
     }
 
     private Map<String, String> preflight() throws Exception {
+        StringBuilder pkgs = new StringBuilder();
+        for (String[] mg : MANAGERS) {
+            if (pkgs.length() > 0) pkgs.append(' ');
+            pkgs.append(mg[1]);
+        }
         String script =
                 "bi=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\n" +
                 "echo \"boot=$bi\"\n" +
@@ -855,13 +888,22 @@ public class MainActivity extends Activity {
                 "echo \"user=$(id -u 2>/dev/null)\"\n" +
                 "echo \"ctx=$(id -Z 2>/dev/null)\"\n" +
                 "echo \"model=$(getprop ro.product.model 2>/dev/null)\"\n" +
-                "echo \"kernel=$(uname -r 2>/dev/null)\"\n";
+                "echo \"kernel=$(uname -r 2>/dev/null)\"\n" +
+                "for p in " + pkgs + "; do\n" +
+                "  if pm list packages \"$p\" 2>/dev/null | grep -qx \"package:$p\"; then echo \"mgr:$p\"; fi\n" +
+                "done\n";
         String raw = exec(script, 20);
         Map<String, String> m = new HashMap<>();
+        Set<String> mgrs = new HashSet<>();
         for (String line : raw.split("\n")) {
+            if (line.startsWith("mgr:")) {
+                mgrs.add(line.substring(4).trim());
+                continue;
+            }
             int eq = line.indexOf('=');
             if (eq > 0) m.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
         }
+        stManagers = mgrs;
         return m;
     }
 
@@ -949,6 +991,8 @@ public class MainActivity extends Activity {
             vMarker.setText(dash);
             vLpe.setText(dash);
             vShell.setText(dash);
+            vManager.setText(dash);
+            if (rowManager != null) setRowSub(rowManager, managerSummary());
             return;
         }
         String dash = getString(R.string.value_dash);
@@ -971,6 +1015,269 @@ public class MainActivity extends Activity {
         if (stUid.isEmpty()) vShell.setText(getString(R.string.value_dash));
         else vShell.setText(getString(R.string.value_shell, stUid,
                 stCtx.isEmpty() ? "?" : stCtx));
+        String mgr = resolvedManager();
+        vManager.setText(getString(stManagers.contains(mgr)
+                ? R.string.manager_selected_installed
+                : R.string.manager_selected_missing, mgr));
+        if (rowManager != null) setRowSub(rowManager, managerSummary());
+    }
+
+    // --------------------------------------------------- root manager ---
+
+    private String selectedManager() {
+        return prefs.getString("manager", "");
+    }
+
+    private String autoManager() {
+        Set<String> inst = stManagers;
+        for (String[] m : MANAGERS) {
+            if (inst.contains(m[1])) return m[1];
+        }
+        return "";
+    }
+
+    private String resolvedManager() {
+        String sel = selectedManager();
+        if (!sel.isEmpty()) return sel;
+        String auto = autoManager();
+        return auto.isEmpty() ? "me.weishu.kernelsu" : auto;
+    }
+
+    private static String managerLabel(String pkg) {
+        for (String[] m : MANAGERS) {
+            if (m[1].equals(pkg)) return m[0];
+        }
+        return pkg;
+    }
+
+    private String managerSummary() {
+        String sel = selectedManager();
+        if (sel.isEmpty()) {
+            String auto = autoManager();
+            if (auto.isEmpty()) return getString(R.string.manager_auto_none);
+            return getString(R.string.manager_auto_detected, managerLabel(auto));
+        }
+        return getString(stManagers.contains(sel)
+                ? R.string.manager_selected_installed
+                : R.string.manager_selected_missing, managerLabel(sel));
+    }
+
+    private void setRowSub(View row, String sub) {
+        try {
+            LinearLayout texts = (LinearLayout) ((LinearLayout) row).getChildAt(0);
+            ((TextView) texts.getChildAt(1)).setText(sub);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String shellQuote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    private void syncManagerFile(String pkg) throws Exception {
+        if (pkg == null || pkg.isEmpty()) {
+            exec("rm -f " + PKG_FILE, 15);
+            return;
+        }
+        exec("printf '%s\\n' " + shellQuote(pkg) + " > " + PKG_FILE, 15);
+    }
+
+    private void writeManagerFileAsync(final String pkg) {
+        new Thread(() -> {
+            try {
+                syncManagerFile(pkg);
+            } catch (Throwable ignored) {
+            }
+        }, "mgr-file").start();
+    }
+
+    private void saveManager(String pkg) {
+        prefs.edit().putString("manager", pkg).apply();
+        if (vManager != null) {
+            String p = resolvedManager();
+            vManager.setText(getString(stManagers.contains(p)
+                    ? R.string.manager_selected_installed
+                    : R.string.manager_selected_missing, p));
+        }
+        if (rowManager != null) setRowSub(rowManager, managerSummary());
+        writeManagerFileAsync(resolvedManager());
+    }
+
+    private void showManagerDialog() {
+        final String current = selectedManager();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(20), dp(22), dp(20), dp(10));
+
+        TextView title = new TextView(this);
+        title.setText(getString(R.string.manager_dialog_title));
+        title.setTextColor(C_TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(getString(R.string.manager_dialog_sub));
+        sub.setTextColor(C_MUTED);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(6), 0, dp(10));
+        box.addView(sub);
+
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(list, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        addManagerOption(list, d, getString(R.string.manager_auto),
+                getString(R.string.manager_auto_sub), "", current.isEmpty());
+        for (String[] m : MANAGERS) {
+            boolean inst = stManagers.contains(m[1]);
+            String s = getString(inst ? R.string.manager_selected_installed
+                    : R.string.manager_selected_missing, m[1]);
+            addManagerOption(list, d, m[0], s, m[1], m[1].equals(current));
+        }
+        addManagerOption(list, d, getString(R.string.manager_custom),
+                getString(R.string.manager_custom_sub), "__custom__", false);
+        box.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView cancel = new TextView(this);
+        cancel.setText(getString(R.string.btn_cancel));
+        cancel.setTextColor(C_MUTED);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(14), 0, dp(6));
+        box.addView(cancel);
+        cancel.setOnClickListener(v -> d.dismiss());
+
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
+    }
+
+    private void addManagerOption(final LinearLayout list, final Dialog d, final String name,
+                                  final String sub, final String pkg, boolean selected) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(54));
+        row.setPadding(0, dp(6), 0, dp(6));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(name);
+        t.setTextColor(C_TEXT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(C_MUTED);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        texts.addView(t);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (selected) {
+            TextView check = new TextView(this);
+            check.setText(getString(R.string.glyph_check));
+            check.setTextColor(C_BLUE);
+            check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            check.setPadding(dp(8), 0, dp(4), 0);
+            row.addView(check);
+        }
+        TypedValue tv = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+            row.setBackgroundResource(tv.resourceId);
+        }
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            d.dismiss();
+            if ("__custom__".equals(pkg)) {
+                showCustomManagerDialog();
+                return;
+            }
+            saveManager(pkg);
+        });
+        list.addView(row);
+    }
+
+    private void showCustomManagerDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(22), dp(20), dp(22), dp(14));
+
+        TextView title = new TextView(this);
+        title.setText(getString(R.string.manager_custom_title));
+        title.setTextColor(C_TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        final EditText input = new EditText(this);
+        input.setText(selectedManager());
+        input.setHint(getString(R.string.manager_custom_hint));
+        input.setHintTextColor(C_MUTED);
+        input.setTextColor(C_TEXT);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setBackground(bg(0xFF151515, 12));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(14);
+        box.addView(input, ilp);
+
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancel = new Button(this);
+        cancel.setText(getString(R.string.btn_cancel));
+        cancel.setAllCaps(false);
+        cancel.setTextColor(C_MUTED);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancel.setBackground(bg(0xFF333333, 14));
+        Button ok = new Button(this);
+        ok.setText(getString(R.string.btn_save));
+        ok.setAllCaps(false);
+        ok.setTextColor(Color.WHITE);
+        ok.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        ok.setBackground(bg(C_BLUE, 14));
+        btns.addView(cancel, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        olp.leftMargin = dp(10);
+        btns.addView(ok, olp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(16);
+        box.addView(btns, blp);
+
+        cancel.setOnClickListener(v -> d.dismiss());
+        ok.setOnClickListener(v -> {
+            String pkg = input.getText().toString().trim();
+            if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")) {
+                toast(getString(R.string.manager_custom_invalid));
+                return;
+            }
+            d.dismiss();
+            saveManager(pkg);
+        });
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
     }
 
     private static String nz(String s) {
@@ -1073,6 +1380,7 @@ public class MainActivity extends Activity {
                         : getString(R.string.value_not_loaded),
                 stMarker.isEmpty() ? getString(R.string.value_none) : stMarker,
                 stSize,
+                resolvedManager(),
                 what);
 
         // GhostLock-style confirm sheet
@@ -1181,6 +1489,9 @@ public class MainActivity extends Activity {
 
                 appendLog("shell: uid=" + nz(st.get("user")) + " ctx=" + nz(st.get("ctx")) +
                         " boot=" + boot);
+                String mgrPkg = resolvedManager();
+                appendLog("manager: " + mgrPkg + (selectedManager().isEmpty() ? " (auto)" : ""));
+                syncManagerFile(mgrPkg);
 
                 if (!probe) {
                     if ("1".equals(st.get("ksu")) && !allowLoaded) {

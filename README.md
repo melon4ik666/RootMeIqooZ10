@@ -54,7 +54,8 @@ test scaffolding are **not** part of this repository.
    `selinux_state - 7`.
 4. **Root.** A child re-executes itself, reports `uid=0 euid=0` and
    `CapBnd=CapEff=000001ffffffffff`, then `ksud` is resolved from the installed
-   KernelSU manager app and `ksud late-load` brings the module live.
+   KernelSU-family manager app (selected in the launcher, written to
+   `/data/local/tmp/su_manager_pkg`) and `ksud late-load` brings the module live.
 5. **Launcher.** The APK embeds the `lpe` binary, extracts it to
    `/data/local/tmp/lpe/lpe`, and executes it through Shizuku in **ADB mode**
    (uid 2000 / `u:r:shell:s0`, the context the exploit expects).
@@ -93,9 +94,14 @@ size and sha256:
    open it, grant the Shizuku permission.
 3. Wait for the green `Ready` card — it shows the Shizuku uid, `boot_id`,
    whether `kernelsu` is already loaded, and the sha256 of the installed `lpe`.
-4. `Probe` runs `lpe probe` (read-only). `Run` performs the exploit; the binary
+4. In `Root manager` pick the manager whose APK provides `ksud`: `Auto` selects
+   the first installed of KernelSU, KernelSU Next, FinaSU, SukiSU Ultra
+   (including legacy package), ReSukiSU, KowSU / SuperManager and KernelSU debug;
+   `Custom package…` accepts any package name. The choice is stored in app
+   preferences and written to `/data/local/tmp/su_manager_pkg`.
+5. `Probe` runs `lpe probe` (read-only). `Run` performs the exploit; the binary
    is extracted from the APK automatically if needed.
-5. The launcher refuses to run twice on the same boot (marker
+6. The launcher refuses to run twice on the same boot (marker
    `/data/local/tmp/lpe/.last-run-boot`) and refuses when `kernelsu` is already
    live (`late-load` would be a no-op). Both gates can be overridden in the
    settings card. `Stop` kills the run by pid, and a 180 s timeout does the same.
@@ -139,10 +145,10 @@ Expected tail of a successful `run`:
 
 ## Notes and limits
 
-- KernelSU must already be installed (the manager app is what provides `ksud`);
-  the exploit only performs the late-load. The antimagica stub shipped in some
-  manager APKs is detected and skipped — the real `libksud.so` is extracted
-  from `base.apk`.
+- A KernelSU-family manager must already be installed (the manager app is what
+  provides `ksud`); the exploit only performs the late-load. The antimagica stub
+  shipped in some manager APKs is detected and skipped — the real `libksud.so`
+  is extracted from the selected manager's `base.apk`.
 - `cgroup.memory=nokmem,nosocket` matters for the QEMU harness (spray bucket);
   on the phone the stock configuration already behaves.
 - The exploit targets one kernel build. Do not reuse the profile.
@@ -170,8 +176,10 @@ Expected tail of a successful `run`:
 - `./build.sh` — собрать `lpe`; `cd app && ./build.sh` — собрать APK.
 - `app/RootMeIqooZ10.apk` — готовый лаунчер (интерфейс на английском по
   умолчанию, русский — на русской локали): поднимаешь Shizuku в режиме ADB
-  (uid 2000), выдаёшь разрешение, ждёшь зелёную карточку «Готов», «Проверить»,
-  затем на холодной загрузке «Запустить».
+  (uid 2000), выдаёшь разрешение, ждёшь зелёную карточку «Готов», при
+  необходимости выбираешь «Менеджер рута» (по умолчанию «Авто» — первый
+  установленный форк KernelSU, можно указать свой пакет), затем «Проверить» и на
+  холодной загрузке «Запустить».
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); таймаут 180 с; «Остановить» убивает
   процесс по pid.

@@ -61,6 +61,7 @@
     <string name="btn_clear">Очистить</string>
     <string name="btn_close">Закрыть</string>
     <string name="btn_cancel">Отмена</string>
+    <string name="btn_save">Сохранить</string>
 
     <!-- Log dialog and sharing -->
     <string name="log_title">Лог</string>
@@ -117,7 +118,7 @@
     <string name="confirm_title_run">Получить root?</string>
     <string name="confirm_what_probe">probe (только чтение)</string>
     <string name="confirm_what_run">run (получение root)</string>
-    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nмаркер: %3$s\nlpe: %4$s B\n\nЗапустить lpe %5$s?</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nмаркер: %3$s\nlpe: %4$s B\nменеджер: %5$s\n\nЗапустить lpe %6$s?</string>
 
     <!-- Errors -->
     <string name="busy_installing">Установка…</string>
@@ -127,4 +128,23 @@
     <string name="error_prepare_bin">не удалось подготовить %1$s (sha=%2$s)</string>
     <string name="error_ksu_loaded">kernelsu уже загружен — late-load будет no-op; нужен ребут или переключатель «KSU уже загружен»</string>
     <string name="error_boot_ran">на этой загрузке уже запускались; нужен ребут или переключатель «Повтор на этой загрузке»</string>
+
+    <!-- Root manager selection -->
+    <string name="action_manager">Менеджер рута</string>
+    <string name="action_manager_sub">используется для ksud late-load</string>
+    <string name="label_manager">Менеджер рута</string>
+    <string name="manager_auto">Авто (определить установленный)</string>
+    <string name="manager_auto_sub">первый установленный из списка</string>
+    <string name="manager_custom">Другой пакет…</string>
+    <string name="manager_custom_sub">введите имя пакета менеджера</string>
+    <string name="manager_dialog_title">Менеджер рута</string>
+    <string name="manager_dialog_sub">ksud берётся из APK этого менеджера</string>
+    <string name="manager_custom_title">Пакет менеджера</string>
+    <string name="manager_custom_hint">com.example.manager</string>
+    <string name="manager_custom_invalid">неверное имя пакета</string>
+    <string name="manager_auto_detected">Авто · %1$s</string>
+    <string name="manager_auto_none">Авто · не найден</string>
+    <string name="manager_selected_installed">%1$s · установлен</string>
+    <string name="manager_selected_missing">%1$s · не установлен</string>
+    <string name="glyph_check">✓</string>
 </resources>

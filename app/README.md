@@ -13,8 +13,8 @@ locales (Android resources, `res/values` / `res/values-ru`).
   permission `moe.shizuku.manager.permission.API_V23`, `minSdk 30`, `targetSdk 36`.
 - `src/org/rootme/iqooz10/MainActivity.java` — all logic: status, gates, launch,
   log streaming, Stop, binary installation.
-- `res/values/strings.xml` — English strings (105 keys);
-  `res/values-ru/strings.xml` — Russian translation (same 105 keys).
+- `res/values/strings.xml` — English strings (123 keys);
+  `res/values-ru/strings.xml` — Russian translation (same 123 keys).
 - `res/mipmap-*` — launcher icon: legacy PNGs per density plus an adaptive icon
   (`mipmap-anydpi-v26/ic_launcher.xml`, white background, chip glyph foreground
   and a monochrome layer for themed icons); `icon.png` is a 512px preview.
@@ -70,10 +70,10 @@ built programmatically, but repeats the original metrics:
 
 Screen layout: title `RootMeIqooZ10`, hero status card (`Ready`,
 `KernelSU loaded`, `Shizuku is not running`, …; tap to re-check), the
-`Device / Kernel / boot_id / KernelSU / Boot marker / lpe / Shell` card, the
-switches card (`Show output`, `KSU already loaded`, `Repeat on this boot`), the
-action rows (`More ›`, `Probe ›`, `Binary ›`), and a pinned blue `Run` button at
-the bottom (red `Stop` while running).
+`Device / Kernel / boot_id / KernelSU / Boot marker / lpe / Shell / Root manager`
+card, the switches card (`Show output`, `KSU already loaded`, `Repeat on this
+boot`), the action rows (`Root manager ›`, `More ›`, `Probe ›`, `Binary ›`), and
+a pinned blue `Run` button at the bottom (red `Stop` while running).
 
 The log is a bottom sheet, like GhostLock's `OverlayBottomSheet`: title `Log`,
 copy and close icons, a `#0B1220` panel with monospace text. Launch confirmation
@@ -99,11 +99,22 @@ intentionally not translated.
    "Shizuku is not running" card (tap the card to re-check).
 2. Open RootMeIqooZ10 → grant permission in the Shizuku dialog.
 3. Status shows: Shizuku uid/API, `boot_id`, `kernelsu` (loaded or not), the
-   `.last-run-boot` marker, size and sha256 of the installed `lpe`.
-4. `Probe` — `lpe probe`, read-only.
-5. `Run` — `lpe run` with confirmation. The binary is extracted from assets
+   `.last-run-boot` marker, size and sha256 of the installed `lpe`, and the
+   selected root manager with its installed state.
+4. `Root manager` — choose the manager whose APK provides `ksud` for
+   `late-load`. `Auto` picks the first installed manager from the list:
+   KernelSU (`me.weishu.kernelsu`), KernelSU Next (`com.rifsxd.ksunext`),
+   FinaSU (`me.yuki.fina`), SukiSU Ultra (`com.sukisu.nova`, with
+   `com.sukisu.ultra` as legacy), ReSukiSU (`com.resukisu.resukisu`),
+   KowSU / SuperManager (`com.kowx712.supermanager`), KernelSU debug
+   (`me.weishu.kernelsu.pr`). `Custom package…` accepts any package name.
+   The choice is stored in app preferences, and the resolved package is written
+   to `/data/local/tmp/su_manager_pkg` before probe/run; the launch
+   confirmation shows it too.
+5. `Probe` — `lpe probe`, read-only.
+6. `Run` — `lpe run` with confirmation. The binary is extracted from assets
    automatically if needed; the separate `Binary` row forces reinstall.
-6. `Stop` — `kill -9` via the pid file `/data/local/tmp/lpe/.run.pid`; a 180 s
+7. `Stop` — `kill -9` via the pid file `/data/local/tmp/lpe/.run.pid`; a 180 s
    timeout does the same.
 
 ### Gates (same as `device-test/02-run.sh`)
@@ -127,8 +138,9 @@ intentionally not translated.
 
 ## What the app does not do
 
-- it does not contain `ksud` — the exploit still resolves it from the manager
-  app (`base.apk`), filtering out the antimagica stub;
+- it does not contain `ksud` — the exploit still resolves it from the selected
+  manager app's `base.apk` (`/data/local/tmp/su_manager_pkg`, default KernelSU),
+  filtering out the antimagica stub;
 - it does not auto-start or reboot the phone;
 - it does not work when Shizuku is running as root (uid 0): the LPE is
   pointless there, and the status card shows the server uid anyway.
@@ -149,5 +161,11 @@ intentionally not translated.
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); оба обходятся переключателями. Таймаут
   180 с, «Остановить» убивает процесс по pid.
+- Менеджер рута: строка «Менеджер рута» в карточке и действий. «Авто» берёт
+  первый установленный из списка (KernelSU, KernelSU Next, FinaSU, SukiSU Ultra,
+  SukiSU Ultra legacy, ReSukiSU, KowSU / SuperManager, KernelSU debug); можно
+  выбрать конкретный или ввести свой пакет. Выбор пишется в
+  `/data/local/tmp/su_manager_pkg` перед `probe`/`run`, пакет показывается в
+  подтверждении запуска.
 - Лог — нижний лист, пишется в `/data/local/tmp/lpe/logs/app-*.log` и в logcat
   с тегом `RootMeIqooZ10`.
