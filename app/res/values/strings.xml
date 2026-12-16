@@ -27,6 +27,8 @@
     <string name="hero_failed_sub_nomod">exit=%1$d · module not loaded</string>
     <string name="hero_probe_ok">probe OK</string>
     <string name="hero_probe_error">probe error</string>
+    <string name="hero_unsupported_kernel_title">Unsupported kernel</string>
+    <string name="hero_unsupported_kernel_sub">no lpe profile for %1$s</string>
 
     <!-- Card labels -->
     <string name="label_device">Device</string>
@@ -93,13 +95,17 @@
     <string name="value_not_loaded">not loaded</string>
     <string name="value_none">none</string>
     <string name="value_marker_current">%1$s  (this boot)</string>
-    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK</string>
-    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… MISMATCH</string>
+    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK · %3$s</string>
+    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… MISMATCH · %3$s</string>
+    <string name="value_lpe_unsupported">unsupported kernel</string>
     <string name="value_shell">uid %1$s · %2$s</string>
 
     <!-- Log lines -->
     <string name="log_timeout">! timeout %1$d s, killing process</string>
-    <string name="log_start">RootMeIqooZ10 · lpe sha256 %1$s…</string>
+    <string name="log_app_start">RootMeIqooZ10 · starting</string>
+    <string name="log_start">RootMeIqooZ10 · lpe profile %1$s · sha256 %2$s…</string>
+    <string name="log_profile_unsupported">! unsupported kernel %1$s — no matching lpe profile</string>
+    <string name="log_run_profile">profile %1$s · %2$s</string>
     <string name="log_install_stderr">[install] %1$s</string>
     <string name="log_bin_present">binary already in place, sha256 matches</string>
     <string name="log_install_start">installing binary from assets (%1$d B)</string>
@@ -118,7 +124,7 @@
     <string name="confirm_title_run">Get root?</string>
     <string name="confirm_what_probe">probe (read-only)</string>
     <string name="confirm_what_run">run (gain root)</string>
-    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nmarker: %3$s\nlpe: %4$s B\nmanager: %5$s\n\nRun lpe %6$s?</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nmarker: %3$s\nlpe: %4$s B · %5$s\nmanager: %6$s\n\nRun lpe %7$s?</string>
 
     <!-- Errors -->
     <string name="busy_installing">Installing…</string>
@@ -128,6 +134,7 @@
     <string name="error_prepare_bin">failed to prepare %1$s (sha=%2$s)</string>
     <string name="error_ksu_loaded">kernelsu is already loaded — late-load will be a no-op; a reboot or the KSU already loaded switch is needed</string>
     <string name="error_boot_ran">already launched on this boot; a reboot or the Repeat on this boot switch is needed</string>
+    <string name="error_unsupported_kernel">unsupported kernel: %1$s — no embedded lpe for this kernel</string>
 
     <!-- Root manager selection -->
     <string name="action_manager">Root manager</string>

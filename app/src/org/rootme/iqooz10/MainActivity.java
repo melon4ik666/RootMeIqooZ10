@@ -96,10 +96,49 @@ public class MainActivity extends Activity {
             {"KernelSU (debug)", "me.weishu.kernelsu.pr"},
     };
 
-    /** sha256 of the lpe binary embedded in assets/lpe */
-    private static final String ASSET_SHA =
-            "128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c";
-    private static final long ASSET_SIZE = 659672L;
+    /** One kernel profile: exact uname -r release, asset, expected sha256 and tag. */
+    private static final class Profile {
+        final String release;
+        final String asset;
+        final String sha;
+        final long size;
+        final String tag;
+
+        Profile(String release, String asset, String sha, long size, String tag) {
+            this.release = release;
+            this.asset = asset;
+            this.sha = sha;
+            this.size = size;
+            this.tag = tag;
+        }
+    }
+
+    /**
+     * Supported kernels. Selection is an exact full-string match against
+     * uname -r; an unknown kernel is refused rather than guessed.
+     */
+    private static final Profile[] PROFILES = {
+            new Profile(
+                    "6.1.145-android14-11-g74d1702dab4d-ab14669069",
+                    "lpe-g74d1702",
+                    "128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c",
+                    659672L,
+                    "g74d1702"),
+            new Profile(
+                    "6.1.145-android14-11-g0f62335d867d-ab16017550",
+                    "lpe-g0f62335d",
+                    "ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8",
+                    659672L,
+                    "g0f62335d"),
+    };
+
+    private static Profile findProfile(String release) {
+        if (release == null) return null;
+        for (Profile p : PROFILES) {
+            if (p.release.equals(release)) return p;
+        }
+        return null;
+    }
 
     private static final long RUN_TIMEOUT_MS = 180_000L;
 
@@ -174,6 +213,7 @@ public class MainActivity extends Activity {
     private volatile String stModel = "";
     private volatile Set<String> stManagers = Collections.emptySet();
     private volatile String stKernel = "";
+    private volatile String loggedKernel = null;
     private volatile String stUid = "";
     private volatile String stCtx = "";
     private volatile int stApi = -1;
@@ -216,7 +256,7 @@ public class MainActivity extends Activity {
             Log.w(TAG, "addRequestPermissionResultListener: " + t);
         }
 
-        appendLog(getString(R.string.log_start, ASSET_SHA.substring(0, 16)));
+        appendLog(getString(R.string.log_app_start));
         refreshStatus();
     }
 
@@ -955,14 +995,21 @@ public class MainActivity extends Activity {
                 stSize = nz(st.get("size"));
                 stModel = nz(st.get("model"));
                 stKernel = nz(st.get("kernel"));
+                logProfileOnce(stKernel);
                 stUid = nz(st.get("user"));
                 stCtx = nz(st.get("ctx"));
+                Profile prof = findProfile(stKernel);
 
-                if ("1".equals(stKsu)) {
+                if (prof == null) {
+                    if (updateHero) setHero(C_RED_BG, C_RED,
+                            getString(R.string.hero_unsupported_kernel_title),
+                            getString(R.string.hero_unsupported_kernel_sub,
+                                    stKernel.isEmpty() ? "?" : stKernel));
+                } else if ("1".equals(stKsu)) {
                     if (updateHero) setHero(C_AMBER_BG, C_AMBER,
                             getString(R.string.hero_ksu_loaded_title),
                             getString(R.string.hero_ksu_loaded_sub));
-                } else if (!ASSET_SHA.equalsIgnoreCase(stSha)) {
+                } else if (!prof.sha.equalsIgnoreCase(stSha)) {
                     if (updateHero) setHero(C_AMBER_BG, C_AMBER,
                             getString(R.string.hero_need_bin_title),
                             getString(R.string.hero_need_bin_sub));
@@ -1005,12 +1052,15 @@ public class MainActivity extends Activity {
         else if (stMarker.equals(stBoot)) vMarker.setText(
                 getString(R.string.value_marker_current, stMarker));
         else vMarker.setText(stMarker);
-        if (stSha.isEmpty()) {
+        Profile prof = currentProfile();
+        if (prof == null) {
+            vLpe.setText(getString(R.string.value_lpe_unsupported));
+        } else if (stSha.isEmpty()) {
             vLpe.setText(getString(R.string.value_none));
         } else {
-            boolean ok = ASSET_SHA.equalsIgnoreCase(stSha);
+            boolean ok = prof.sha.equalsIgnoreCase(stSha);
             vLpe.setText(getString(ok ? R.string.value_lpe_ok : R.string.value_lpe_mismatch,
-                    stSize, stSha.substring(0, 12)));
+                    stSize, stSha.substring(0, 12), prof.tag));
         }
         if (stUid.isEmpty()) vShell.setText(getString(R.string.value_dash));
         else vShell.setText(getString(R.string.value_shell, stUid,
@@ -1284,6 +1334,28 @@ public class MainActivity extends Activity {
         return s == null ? "" : s;
     }
 
+    private Profile currentProfile() {
+        return findProfile(stKernel);
+    }
+
+    private String unsupportedKernelText() {
+        return getString(R.string.error_unsupported_kernel,
+                stKernel.isEmpty() ? "?" : stKernel);
+    }
+
+    /** Log the selected profile (or rejection) once per kernel release. */
+    private void logProfileOnce(String kernel) {
+        if (kernel.equals(loggedKernel)) return;
+        loggedKernel = kernel;
+        Profile p = findProfile(kernel);
+        if (p != null) {
+            appendLog(getString(R.string.log_start, p.tag, p.sha.substring(0, 16)));
+        } else {
+            appendLog(getString(R.string.log_profile_unsupported,
+                    kernel.isEmpty() ? "?" : kernel));
+        }
+    }
+
     // ------------------------------------------------------------- binary ---
 
     private boolean installBinary(boolean force) {
@@ -1296,19 +1368,25 @@ public class MainActivity extends Activity {
             refreshStatus();
             return false;
         }
+        final Profile prof = currentProfile();
+        if (prof == null) {
+            toast(unsupportedKernelText());
+            refreshStatus();
+            return false;
+        }
         setBusy(true, getString(R.string.busy_installing));
         new Thread(() -> {
             try {
                 String cur = exec("sha256sum " + BIN + " 2>/dev/null | cut -d' ' -f1", 20).trim();
-                if (!force && ASSET_SHA.equalsIgnoreCase(cur)) {
+                if (!force && prof.sha.equalsIgnoreCase(cur)) {
                     appendLog(getString(R.string.log_bin_present));
                     refreshStatus();
                     return;
                 }
-                appendLog(getString(R.string.log_install_start, ASSET_SIZE));
-                installBinarySync();
+                appendLog(getString(R.string.log_install_start, prof.size));
+                installBinarySync(prof);
                 String got = exec("sha256sum " + BIN + " 2>/dev/null | cut -d' ' -f1", 20).trim();
-                if (ASSET_SHA.equalsIgnoreCase(got)) {
+                if (prof.sha.equalsIgnoreCase(got)) {
                     appendLog(getString(R.string.log_install_done));
                 } else {
                     appendLog(getString(R.string.log_install_sha, got));
@@ -1323,14 +1401,14 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void installBinarySync() throws Exception {
+    private void installBinarySync(Profile prof) throws Exception {
         Process p = Shizuku.newProcess(new String[]{"sh", "-c",
                         "mkdir -p " + DIR + " " + LOGDIR + " && cat > " + BIN + " && chmod 0755 " + BIN},
                 ENV, "/data/local/tmp");
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Thread te = drain(p.getErrorStream(), err);
         long deadline = SystemClock.elapsedRealtime() + 60_000L;
-        try (InputStream in = getAssets().open("lpe");
+        try (InputStream in = getAssets().open(prof.asset);
              OutputStream out = p.getOutputStream()) {
             byte[] buf = new byte[65536];
             int n;
@@ -1371,6 +1449,12 @@ public class MainActivity extends Activity {
             toast(getString(R.string.toast_already_running));
             return;
         }
+        final Profile prof = currentProfile();
+        if (prof == null) {
+            toast(unsupportedKernelText());
+            refreshStatus();
+            return;
+        }
 
         String what = probe ? getString(R.string.confirm_what_probe)
                 : getString(R.string.confirm_what_run);
@@ -1380,6 +1464,7 @@ public class MainActivity extends Activity {
                         : getString(R.string.value_not_loaded),
                 stMarker.isEmpty() ? getString(R.string.value_none) : stMarker,
                 stSize,
+                prof.tag,
                 resolvedManager(),
                 what);
 
@@ -1444,6 +1529,11 @@ public class MainActivity extends Activity {
             toast(getString(R.string.toast_already_running));
             return;
         }
+        if (currentProfile() == null) {
+            toast(unsupportedKernelText());
+            refreshStatus();
+            return;
+        }
         final boolean allowLoaded = swLoaded.isChecked();
         final boolean allowSecond = swSecond.isChecked();
 
@@ -1463,13 +1553,20 @@ public class MainActivity extends Activity {
                 stSha = sha;
                 stSize = nz(st.get("size"));
                 stModel = nz(st.get("model"));
-                stKernel = nz(st.get("kernel"));
+                String kernel = nz(st.get("kernel"));
+                stKernel = kernel;
+                logProfileOnce(kernel);
                 stUid = nz(st.get("user"));
                 stCtx = nz(st.get("ctx"));
+                Profile prof = findProfile(kernel);
+                if (prof == null) {
+                    throw new IOException(getString(R.string.error_unsupported_kernel,
+                            kernel.isEmpty() ? "?" : kernel));
+                }
 
-                if (!ASSET_SHA.equalsIgnoreCase(sha)) {
+                if (!prof.sha.equalsIgnoreCase(sha)) {
                     appendLog(getString(R.string.log_extract_assets));
-                    installBinarySync();
+                    installBinarySync(prof);
                     st = preflight();
                     boot = nz(st.get("boot"));
                     sha = nz(st.get("sha"));
@@ -1478,15 +1575,25 @@ public class MainActivity extends Activity {
                     stMarker = nz(st.get("marker"));
                     stSha = sha;
                     stSize = nz(st.get("size"));
+                    stModel = nz(st.get("model"));
+                    String kernel2 = nz(st.get("kernel"));
+                    stKernel = kernel2;
+                    logProfileOnce(kernel2);
                     stUid = nz(st.get("user"));
                     stCtx = nz(st.get("ctx"));
+                    prof = findProfile(kernel2);
+                    if (prof == null) {
+                        throw new IOException(getString(R.string.error_unsupported_kernel,
+                                kernel2.isEmpty() ? "?" : kernel2));
+                    }
                 }
-                if (!ASSET_SHA.equalsIgnoreCase(sha)) {
+                if (!prof.sha.equalsIgnoreCase(sha)) {
                     throw new IOException(getString(R.string.error_prepare_bin, BIN,
                             sha.isEmpty() ? getString(R.string.value_none)
                                     : sha.substring(0, Math.min(12, sha.length()))));
                 }
 
+                appendLog(getString(R.string.log_run_profile, prof.tag, prof.release));
                 appendLog("shell: uid=" + nz(st.get("user")) + " ctx=" + nz(st.get("ctx")) +
                         " boot=" + boot);
                 String mgrPkg = resolvedManager();

@@ -27,6 +27,8 @@
     <string name="hero_failed_sub_nomod">exit=%1$d · модуль не загружен</string>
     <string name="hero_probe_ok">probe OK</string>
     <string name="hero_probe_error">probe ошибка</string>
+    <string name="hero_unsupported_kernel_title">Неподдерживаемое ядро</string>
+    <string name="hero_unsupported_kernel_sub">нет профиля lpe для %1$s</string>
 
     <!-- Card labels -->
     <string name="label_device">Устройство</string>
@@ -93,13 +95,17 @@
     <string name="value_not_loaded">не загружен</string>
     <string name="value_none">нет</string>
     <string name="value_marker_current">%1$s  (эта загрузка)</string>
-    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK</string>
-    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… НЕ СОВПАДАЕТ</string>
+    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK · %3$s</string>
+    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… НЕ СОВПАДАЕТ · %3$s</string>
+    <string name="value_lpe_unsupported">неподдерживаемое ядро</string>
     <string name="value_shell">uid %1$s · %2$s</string>
 
     <!-- Log lines -->
     <string name="log_timeout">! таймаут %1$d с, убиваю процесс</string>
-    <string name="log_start">RootMeIqooZ10 · lpe sha256 %1$s…</string>
+    <string name="log_app_start">RootMeIqooZ10 · запуск</string>
+    <string name="log_start">RootMeIqooZ10 · профиль lpe %1$s · sha256 %2$s…</string>
+    <string name="log_profile_unsupported">! неподдерживаемое ядро %1$s — подходящего профиля lpe нет</string>
+    <string name="log_run_profile">профиль %1$s · %2$s</string>
     <string name="log_install_stderr">[install] %1$s</string>
     <string name="log_bin_present">бинарник уже на месте, sha256 совпадает</string>
     <string name="log_install_start">ставлю бинарник из assets (%1$d B)</string>
@@ -118,7 +124,7 @@
     <string name="confirm_title_run">Получить root?</string>
     <string name="confirm_what_probe">probe (только чтение)</string>
     <string name="confirm_what_run">run (получение root)</string>
-    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nмаркер: %3$s\nlpe: %4$s B\nменеджер: %5$s\n\nЗапустить lpe %6$s?</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nмаркер: %3$s\nlpe: %4$s B · %5$s\nменеджер: %6$s\n\nЗапустить lpe %7$s?</string>
 
     <!-- Errors -->
     <string name="busy_installing">Установка…</string>
@@ -128,6 +134,7 @@
     <string name="error_prepare_bin">не удалось подготовить %1$s (sha=%2$s)</string>
     <string name="error_ksu_loaded">kernelsu уже загружен — late-load будет no-op; нужен ребут или переключатель «KSU уже загружен»</string>
     <string name="error_boot_ran">на этой загрузке уже запускались; нужен ребут или переключатель «Повтор на этой загрузке»</string>
+    <string name="error_unsupported_kernel">неподдерживаемое ядро: %1$s — встроенного lpe для этого ядра нет</string>
 
     <!-- Root manager selection -->
     <string name="action_manager">Менеджер рута</string>

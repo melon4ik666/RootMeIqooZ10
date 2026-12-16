@@ -13,6 +13,7 @@ app/debug.keystore
 
 # prebuilt exploit binaries (./build.sh creates them)
 /lpe
+/lpe-*
 /device-test/lpe
 
 # scratch dumps from the porting work

@@ -10,29 +10,32 @@ retargets it to the iQOO Z10 5G kernel, adds the per-device profile header, the
 `ksud` late-load glue and the APK launcher. If you are looking for the original
 work, start there.
 
-Kernel the profile was built for:
+Profiles are provided for both iQOO Z10 5G kernels covered by this repo:
 
 ```
-6.1.145-android14-11-g74d1702dab4d-ab14669069
+6.1.145-android14-11-g74d1702dab4d-ab14669069   (launch firmware)
+6.1.145-android14-11-g0f62335d867d-ab16017550   (PD2456CF_EX_A_16.1.18.0.W30 OTA)
 arm64 · 4 KiB pages · SELinux enforcing · entered as u:r:shell:s0 (uid 2000)
 ```
 
 > **Warning.** This is a kernel exploit. It writes into kernel memory and then
 > late-loads a KernelSU module. A wrong profile address, a different kernel
 > build or a mistimed run can panic the device or corrupt data. Only run it on
-> your own phone, only with the exact kernel build above, and keep a way to
-> recover. No warranty of any kind.
+> your own phone, only with one of the exact kernel builds above, and keep a way
+> to recover. No warranty of any kind.
 
 ## What is here
 
 | path | purpose |
 |---|---|
 | `src/` | exploit sources (`main.c` modes, `trace.c` ring/KASLR oracle, `uaf.c` UHID + skb spray, `cred.c`, `selinux.c`, `ksu.c`, `vr.c`, `util.c`) |
-| `build.sh` | builds a static aarch64 `lpe` from `src/` + the target profile |
-| `target-6.1.145-g74d1702.h` | exact addresses/offsets for this kernel build |
-| `target-report.md` | how every address, offset and size was derived |
+| `build.sh` | builds a static aarch64 `lpe` from `src/` + a target profile |
+| `target-6.1.145-g74d1702.h` | exact addresses/offsets for `g74d1702dab4d-ab14669069` |
+| `target-6.1.145-g0f62335d.h` | exact addresses/offsets for `g0f62335d867d-ab16017550` (new OTA kernel) |
+| `target-report.md` | how every address, offset and size of the old profile was derived |
+| `target-report-6.1.145-g0f62335d.md` | derivation/evidence for the new OTA kernel profile |
 | `device-test/` | scripts used on the phone (`01-check`, `02-run`, `03-run-from-host`, `04-cleanup`) |
-| `app/` | RootMeIqooZ10 APK: sources, `build.sh`, bilingual resources (English default + Russian), the embedded `lpe`, screenshots |
+| `app/` | RootMeIqooZ10 APK: sources, `build.sh`, bilingual resources (English default + Russian), both embedded `lpe` profiles, screenshots |
 | `app/REVIEW.md` | code review notes for the launcher |
 | `app/ref/ghostlock-notes.md` | UI reference notes (GhostLock / Miuix metrics) |
 
@@ -41,10 +44,12 @@ test scaffolding are **not** part of this repository.
 
 ## How it works
 
-1. **Profile.** `target.h` holds absolute `/proc/kallsyms` addresses of the
-   reference boot (`_text = 0xffffffef43e00000`). At runtime the KASLR slide is
-   calibrated from `TIMER_SITE_STATIC`, so the exploit is slide-independent for
-   *this exact* kernel build. Addresses from any other build are invalid.
+1. **Profile.** Each `target-*.h` holds one build's addresses, offsets and
+   allocation call-sites. `TIMER_SITE_STATIC` anchors the KASLR slide at runtime,
+   so the exploit is slide-independent for *that exact* kernel release. The two
+   profiles use separate binaries: each binary checks `uname -r` against its full
+   build tag (exact `strcmp` for the new profile and in the launcher). Addresses
+   from any other build are invalid.
 2. **Spray.** A UHID touch/pad pair is opened and the sibling `touch_input`
    object (`kmalloc-2k`, `sizeof(input_dev) = 1608`) is freed; `1664`-byte skb
    payloads (aligned `skb_shared_info` → 2048) reclaim the slot, giving an
@@ -56,16 +61,19 @@ test scaffolding are **not** part of this repository.
    `CapBnd=CapEff=000001ffffffffff`, then `ksud` is resolved from the installed
    KernelSU-family manager app (selected in the launcher, written to
    `/data/local/tmp/su_manager_pkg`) and `ksud late-load` brings the module live.
-5. **Launcher.** The APK embeds the `lpe` binary, extracts it to
-   `/data/local/tmp/lpe/lpe`, and executes it through Shizuku in **ADB mode**
-   (uid 2000 / `u:r:shell:s0`, the context the exploit expects).
+5. **Launcher.** The APK embeds both `lpe` binaries
+   (`assets/lpe-g74d1702` and `assets/lpe-g0f62335d`), selects one by an exact
+   match on `uname -r`, extracts it to `/data/local/tmp/lpe/lpe`, and executes it
+   through Shizuku in **ADB mode** (uid 2000 / `u:r:shell:s0`, the context the
+   exploit expects). An unknown kernel is refused with an explicit error.
 
 ## Build
 
 Exploit (aarch64 toolchain):
 
 ```bash
-./build.sh              # → ./lpe
+./build.sh                                               # old g74d1702 → ./lpe
+./build.sh lpe-g0f62335d target-6.1.145-g0f62335d.h      # new OTA kernel → ./lpe-g0f62335d
 ```
 
 App (no Gradle, no AndroidX; needs `android.jar`, `aapt2`, `d8`, `apksigner`,
@@ -75,11 +83,12 @@ App (no Gradle, no AndroidX; needs `android.jar`, `aapt2`, `d8`, `apksigner`,
 cd app && ./build.sh    # → app/RootMeIqooZ10.apk
 ```
 
-`app/build.sh` refuses to build if `app/assets/lpe` does not match the expected
-size and sha256:
+`app/build.sh` refuses to build if either embedded binary does not match its
+expected size and sha256:
 
 ```
-659672 B  sha256 128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c
+659672 B  sha256 128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c  assets/lpe-g74d1702
+659672 B  sha256 ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8  assets/lpe-g0f62335d
 ```
 
 ## Usage
@@ -93,7 +102,10 @@ size and sha256:
    [latest release](https://github.com/melon4ik666/RootMeIqooZ10/releases/latest)),
    open it, grant the Shizuku permission.
 3. Wait for the green `Ready` card — it shows the Shizuku uid, `boot_id`,
-   whether `kernelsu` is already loaded, and the sha256 of the installed `lpe`.
+   whether `kernelsu` is already loaded, which profile matches the exact
+   `uname -r`, and the sha256 of the installed `lpe`. A kernel without a matching
+   embedded profile shows an "Unsupported kernel" card and refuses to install or
+   run.
 4. In `Root manager` pick the manager whose APK provides `ksud`: `Auto` selects
    the first installed of KernelSU, KernelSU Next, FinaSU, SukiSU Ultra
    (including legacy package), ReSukiSU, KowSU / SuperManager and KernelSU debug;
@@ -115,11 +127,16 @@ settings.
 ### From a host
 
 ```bash
-device-test/00-push.sh          # push lpe + scripts
+device-test/00-push.sh          # push lpe + scripts (old g74d1702 profile)
 device-test/01-check.sh         # environment / profile sanity
 device-test/02-run.sh run       # probe | leak | write | run, with gates
 device-test/04-cleanup.sh
 ```
+
+The `device-test/` scripts and their packed `lpe` are the old `g74d1702`
+profile; for the new OTA kernel build `lpe-g0f62335d` (`./build.sh
+lpe-g0f62335d target-6.1.145-g0f62335d.h`) and push it as `/data/local/tmp/lpe/lpe`,
+or use the dual-profile APK.
 
 Expected tail of a successful `run`:
 
@@ -134,14 +151,18 @@ Expected tail of a successful `run`:
 
 ## Verified
 
-- QEMU with the real phone `Image` and SELinux policy: `probe`, `leak`,
-  `write`, `run` (including the negative `KSUD_MODE=plain` path) all behave.
-- On the device: three late-load runs succeeded (module live, `ksud 3.3.2`,
-  `exit=0`, no leftover stage files, clean dmesg), plus a run with
-  Vector/NeoZygisk/mountify modules enabled.
+- QEMU with the old phone `Image` and SELinux policy: `probe`, `leak`, `write`,
+  `run` (including the negative `KSUD_MODE=plain` path) all behave.
+- QEMU with the new OTA `Image` (`g0f62335d867d-ab16017550`): `probe`, `leak`
+  (slide calibration), `write` (UAF + oracle-confirmed `boot_id` store) and the
+  full `run` chain (cred/caps/SELinux, child `uid=0`, `ksud late-load` with the
+  lab dummy module live, `child exit=0`) all pass.
+- On the device (old `g74d1702` kernel): three late-load runs succeeded (module
+  live, `ksud 3.3.2`, `exit=0`, no leftover stage files, clean dmesg), plus a
+  run with Vector/NeoZygisk/mountify modules enabled.
 - Launcher: builds with `app/build.sh`, installs with `pm install -r`, runs the
   exploit end to end through Shizuku; checked in both English and Russian
-  locales.
+  locales. v1.3 embeds both profiles and selects by exact `uname -r`.
 
 ## Notes and limits
 
@@ -151,7 +172,10 @@ Expected tail of a successful `run`:
   is extracted from the selected manager's `base.apk`.
 - `cgroup.memory=nokmem,nosocket` matters for the QEMU harness (spray bucket);
   on the phone the stock configuration already behaves.
-- The exploit targets one kernel build. Do not reuse the profile.
+- Each exploit binary targets one exact kernel build; the launcher picks the
+  matching binary by full `uname -r`. Do not reuse a profile on another build.
+  The new OTA kernel profile has been validated from the Image and in QEMU, but
+  has not been run on a live device with that kernel installed yet.
 
 ## Credits
 
@@ -166,24 +190,38 @@ Expected tail of a successful `run`:
 
 ## По-русски
 
-Эксплойт для **iQOO Z10 5G** (vivo I2407) на ядре
-`6.1.145-android14-11-g74d1702dab4d-ab14669069` и APK-лаунчер, который запускает
-его через Shizuku без ПК. Это **порт**
+Эксплойт для **iQOO Z10 5G** (vivo I2407) под два ядра и APK-лаунчер, который
+запускает его через Shizuku без ПК. Это **порт**
 [`Yukaneko520/RootMyZ9Turbo`](https://github.com/Yukaneko520/RootMyZ9Turbo/tree/wacom-native)
 (ветка `wacom-native`, iQOO Z9 Turbo): техника и исходники эксплойта оттуда,
-здесь — профиль под ядро Z10, обвязка `ksud late-load` и лаунчер.
+здесь — профили под ядра Z10, обвязка `ksud late-load` и лаунчер.
 
-- `./build.sh` — собрать `lpe`; `cd app && ./build.sh` — собрать APK.
+Поддерживаемые ядра:
+
+```
+6.1.145-android14-11-g74d1702dab4d-ab14669069   (заводская прошивка)
+6.1.145-android14-11-g0f62335d867d-ab16017550   (OTA PD2456CF_EX_A_16.1.18.0.W30)
+```
+
+- `./build.sh` — собрать старый `lpe`; `./build.sh lpe-g0f62335d
+  target-6.1.145-g0f62335d.h` — собрать бинарник под новое ядро;
+  `cd app && ./build.sh` — собрать APK с обоими профилями.
 - `app/RootMeIqooZ10.apk` — готовый лаунчер (интерфейс на английском по
-  умолчанию, русский — на русской локали): поднимаешь Shizuku в режиме ADB
-  (uid 2000), выдаёшь разрешение, ждёшь зелёную карточку «Готов», при
-  необходимости выбираешь «Менеджер рута» (по умолчанию «Авто» — первый
-  установленный форк KernelSU, можно указать свой пакет), затем «Проверить» и на
-  холодной загрузке «Запустить».
+  умолчанию, русский — на русской локали). Он сам выбирает бинарник по точному
+  совпадению полной строки `uname -r`; для неизвестного ядра показывает
+  «Неподдерживаемое ядро» и отказывается устанавливать/запускать lpe.
+- Использование: поднимаешь Shizuku в режиме ADB (uid 2000), выдаёшь
+  разрешение, ждёшь зелёную карточку «Готов», при необходимости выбираешь
+  «Менеджер рута» (по умолчанию «Авто» — первый установленный форк KernelSU,
+  можно указать свой пакет), затем «Проверить» и на холодной загрузке
+  «Запустить».
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); таймаут 180 с; «Остановить» убивает
   процесс по pid.
-- Адреса в `target-6.1.145-g74d1702.h` верны **только** для этой сборки ядра.
+- Адреса в `target-6.1.145-g74d1702.h` и `target-6.1.145-g0f62335d.h` верны
+  **только** для соответствующих сборок ядра. Новый профиль проверен по
+  `Image` и в QEMU (probe/leak/write/run), но ещё не запускался на устройстве с
+  установленным новым ядром.
 
 Предупреждение: это эксплуатация ядра, возможны паника и потеря данных.
-Только своё устройство и только эта версия ядра.
+Только своё устройство и только подходящая версия ядра.

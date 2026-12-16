@@ -30,7 +30,11 @@ static int build_profile_check(void)
 
     if (uname(&u) != 0)
         return -1;
+#if defined(TARGET_EXACT_RELEASE)
+    if (strcmp(u.release, TARGET_PROFILE) != 0) {
+#else
     if (!strstr(u.release, TARGET_PROFILE)) {
+#endif
         wlog("[!] kernel %s does not match profile %s\n", u.release, TARGET_PROFILE);
         return -1;
     }
