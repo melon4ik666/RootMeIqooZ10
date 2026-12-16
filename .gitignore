@@ -1,0 +1,23 @@
+# build artifacts and lab-only trees
+/lab/
+/hosttest/
+/buildtest/
+/buildtest-src/
+/ref/
+app/out/
+app/debug.keystore
+*.idsig
+
+# generated from the profile by ./build.sh
+/src/target.h
+
+# prebuilt exploit binaries (./build.sh creates them)
+/lpe
+/device-test/lpe
+
+# scratch dumps from the porting work
+*.bin
+*.dis
+creds.*
+build-recheck.txt
+header_selftest.c

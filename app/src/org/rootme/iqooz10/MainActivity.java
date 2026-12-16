@@ -1,0 +1,1380 @@
+package org.rootme.iqooz10;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuRemoteProcess;
+
+/**
+ * RootMeIqooZ10 - runs the lpe exploit through Shizuku, without adb from a PC.
+ *
+ * Shizuku (started over adb or wireless adb) executes commands as uid 2000 /
+ * u:r:shell:s0, which is exactly the context the exploit expects.  The binary
+ * is embedded in assets, so nothing has to be pushed to the device.
+ *
+ * UI is modelled on GhostLock: black page, #242424 cards with 24dp corners,
+ * colored status hero, big blue pill button, log in a modal sheet.
+ */
+public class MainActivity extends Activity {
+
+    private static final String TAG = "RootMeIqooZ10";
+    private static final int REQ_PERM = 0x51;
+
+    private static final String DIR = "/data/local/tmp/lpe";
+    private static final String BIN = DIR + "/lpe";
+    private static final String MARKER = DIR + "/.last-run-boot";
+    private static final String PIDF = DIR + "/.run.pid";
+    private static final String LOGDIR = DIR + "/logs";
+
+    /** sha256 of the lpe binary embedded in assets/lpe */
+    private static final String ASSET_SHA =
+            "128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c";
+    private static final long ASSET_SIZE = 659672L;
+
+    private static final long RUN_TIMEOUT_MS = 180_000L;
+
+    private static final String[] ENV = {
+            "PATH=/system/bin:/system/xbin:/vendor/bin:/odm/bin",
+            "HOME=" + DIR,
+            "TMPDIR=" + DIR,
+            "ANDROID_ROOT=/system",
+            "ANDROID_DATA=/data",
+    };
+
+    // GhostLock palette: Miuix dark scheme + the literal colors its
+    // ActivationStatusCard uses (source: alfzki/ghostlock-app, GhostlockUI.kt)
+    private static final int C_BG = 0xFF000000;
+    private static final int C_CARD = 0xFF242424;
+    private static final int C_TEXT = 0xFFE6E8EB;
+    private static final int C_MUTED = 0xFF9AA0A6;
+    private static final int C_VALUE = 0xFFA2A6AB;   // onSurface at 68% alpha
+    private static final int C_BLUE = 0xFF277AF7;
+    private static final int C_GREEN_BG = 0xFF1A3825;
+    private static final int C_GREEN = 0xFF36D167;
+    private static final int C_AMBER_BG = 0xFF3E2F1B;
+    private static final int C_AMBER = 0xFFF5A623;
+    private static final int C_RED_BG = 0xFF4A1D1D;
+    private static final int C_RED = 0xFFF72727;
+    private static final int C_TRACK = 0xFF4A4A4A;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private FrameLayout heroCard;
+    private TextView heroTitle;
+    private TextView heroSub;
+    private HeroIcon heroIcon;
+    private TextView vModel;
+    private TextView vKernel;
+    private TextView vBoot;
+    private TextView vKsu;
+    private TextView vMarker;
+    private TextView vLpe;
+    private TextView vShell;
+    private Button btnPrimary;
+    private View rowProbe;
+    private View rowInstall;
+    private Switch swShowLog;
+    private Switch swLoaded;
+    private Switch swSecond;
+
+    private Dialog logDialog;
+    private TextView logText;
+    private ScrollView logScroll;
+
+    private SharedPreferences prefs;
+
+    private volatile boolean busy;
+    private volatile boolean showLog = true;
+    private volatile boolean stopping;
+    private volatile boolean refreshing;
+    private final AtomicBoolean logDirty = new AtomicBoolean();
+    private volatile Process proc;
+    private boolean askedPerm;
+
+    private final StringBuilder logBuf = new StringBuilder();
+
+    // cached preflight state
+    private volatile String stBoot = "";
+    private volatile String stKsu = "";
+    private volatile String stMarker = "";
+    private volatile String stSha = "";
+    private volatile String stSize = "";
+    private volatile String stModel = "";
+    private volatile String stKernel = "";
+    private volatile String stUid = "";
+    private volatile String stCtx = "";
+    private volatile int stApi = -1;
+    private volatile boolean stShizuku;
+    private volatile boolean stPerm;
+
+    private final Runnable timeoutKill = new Runnable() {
+        @Override
+        public void run() {
+            appendLog(getString(R.string.log_timeout, RUN_TIMEOUT_MS / 1000));
+            killProcess();
+        }
+    };
+
+    private final Shizuku.OnRequestPermissionResultListener permListener =
+            new Shizuku.OnRequestPermissionResultListener() {
+                @Override
+                public void onRequestPermissionResult(int requestCode, int grantResult) {
+                    if (requestCode != REQ_PERM) return;
+                    boolean ok = grantResult == PackageManager.PERMISSION_GRANTED;
+                    toast(ok ? getString(R.string.toast_perm_granted)
+                            : getString(R.string.toast_perm_denied));
+                    refreshStatus();
+                }
+            };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("rootme", MODE_PRIVATE);
+
+        getWindow().setStatusBarColor(C_BG);
+        getWindow().setNavigationBarColor(C_BG);
+
+        buildUi();
+
+        try {
+            Shizuku.addRequestPermissionResultListener(permListener);
+        } catch (Throwable t) {
+            Log.w(TAG, "addRequestPermissionResultListener: " + t);
+        }
+
+        appendLog(getString(R.string.log_start, ASSET_SHA.substring(0, 16)));
+        refreshStatus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatus();
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            Shizuku.removeRequestPermissionResultListener(permListener);
+        } catch (Throwable ignored) {
+        }
+        if (logDialog != null) {
+            logDialog.dismiss();
+            logDialog = null;
+        }
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------- UI ----
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                getResources().getDisplayMetrics());
+    }
+
+    private GradientDrawable bg(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    /**
+     * Layout mirrors GhostLock's Miuix screen: black page, 16dp cards, a hero
+     * status card with a huge glyph bleeding out of its bottom-right corner,
+     * big label + dim value pairs, preference rows, and a primary button.
+     */
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(C_BG);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets sys = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(0, sys.top, 0, sys.bottom + dp(8));
+            return insets;
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(12), dp(2), dp(12), dp(12));
+        scroll.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(this);
+        title.setText(getString(R.string.app_name));
+        title.setTextColor(C_TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setPadding(dp(16), dp(6), 0, dp(14));
+        content.addView(title);
+
+        // hero card: text on the left, oversized glyph clipped by the corner
+        heroCard = new FrameLayout(this);
+        heroCard.setBackground(bg(C_CARD, 16));
+        heroCard.setClipToOutline(true);
+        heroCard.setMinimumHeight(dp(110));
+        heroCard.setClickable(true);
+        heroCard.setOnClickListener(v -> refreshStatus());
+
+        heroIcon = new HeroIcon(this);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
+                dp(110), dp(110), Gravity.END | Gravity.BOTTOM);
+        iconLp.rightMargin = dp(-27);
+        iconLp.bottomMargin = dp(-31);
+        heroCard.addView(heroIcon, iconLp);
+
+        LinearLayout heroText = new LinearLayout(this);
+        heroText.setOrientation(LinearLayout.VERTICAL);
+        heroText.setGravity(Gravity.CENTER_VERTICAL);
+        heroText.setPadding(dp(16), dp(14), dp(120), dp(14));
+        heroTitle = new TextView(this);
+        heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        heroTitle.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        heroSub = new TextView(this);
+        heroSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        heroSub.setAlpha(0.82f);
+        heroText.addView(heroTitle);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = dp(2);
+        heroText.addView(heroSub, subLp);
+        heroCard.addView(heroText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        content.addView(heroCard, block());
+        setHero(C_CARD, C_MUTED, getString(R.string.hero_checking_title),
+                getString(R.string.hero_checking_sub));
+
+        LinearLayout info = card(content);
+        vModel = infoRow(info, getString(R.string.label_device));
+        vKernel = infoRow(info, getString(R.string.label_kernel));
+        vBoot = infoRow(info, getString(R.string.label_boot_id));
+        vKsu = infoRow(info, getString(R.string.label_ksu));
+        vMarker = infoRow(info, getString(R.string.label_marker));
+        vLpe = infoRow(info, getString(R.string.label_lpe));
+        vShell = infoRow(info, getString(R.string.label_shell));
+
+        LinearLayout settings = card(content);
+        swShowLog = switchRow(settings, getString(R.string.switch_show_log),
+                getString(R.string.switch_show_log_sub), prefs.getBoolean("showlog", true), (b, c) -> {
+                    showLog = c;
+                    prefs.edit().putBoolean("showlog", c).apply();
+                });
+        showLog = swShowLog.isChecked();
+        swLoaded = switchRow(settings, getString(R.string.switch_ksu_loaded),
+                getString(R.string.switch_ksu_loaded_sub), false, null);
+        swSecond = switchRow(settings, getString(R.string.switch_repeat_boot),
+                getString(R.string.switch_repeat_boot_sub), false, null);
+
+        LinearLayout actions = card(content);
+        actionRow(actions, getString(R.string.action_more), getString(R.string.action_more_sub),
+                v -> openLogDialog());
+        rowProbe = actionRow(actions, getString(R.string.action_probe), getString(R.string.action_probe_sub),
+                v -> confirmAndStart(true));
+        rowInstall = actionRow(actions, getString(R.string.action_install), getString(R.string.action_install_sub),
+                v -> installBinary(true));
+
+        btnPrimary = new Button(this);
+        btnPrimary.setText(getString(R.string.btn_run));
+        btnPrimary.setAllCaps(false);
+        btnPrimary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        btnPrimary.setTextColor(Color.WHITE);
+        btnPrimary.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        btnPrimary.setBackground(bg(C_BLUE, 14));
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        btnLp.setMargins(dp(12), dp(8), dp(12), 0);
+        root.addView(btnPrimary, btnLp);
+        btnPrimary.setOnClickListener(v -> {
+            if (busy) killProcess();
+            else confirmAndStart(false);
+        });
+
+        setContentView(root);
+    }
+
+    /** 12dp gap above a card, like the LazyColumn spacing in GhostLock. */
+    private LinearLayout.LayoutParams block() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        return lp;
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(bg(C_CARD, 16));
+        c.setPadding(dp(16), dp(10), dp(16), dp(10));
+        parent.addView(c, block());
+        return c;
+    }
+
+    /** Label 18sp medium over a 14sp dim value, 20dp between items. */
+    private TextView infoRow(LinearLayout card, String label) {
+        int top = card.getChildCount() == 0 ? dp(6) : dp(20);
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(C_TEXT);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        l.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = top;
+        card.addView(l, lp);
+
+        TextView v = new TextView(this);
+        v.setText(getString(R.string.value_dash));
+        v.setTextColor(C_VALUE);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = dp(2);
+        vlp.bottomMargin = top == dp(6) ? dp(6) : 0;
+        card.addView(v, vlp);
+        return v;
+    }
+
+    private Switch switchRow(LinearLayout card, String label, String sub,
+                             boolean value, CompoundButton.OnCheckedChangeListener extra) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(C_TEXT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(C_MUTED);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        texts.addView(t);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Switch sw = new Switch(this);
+        sw.setChecked(value);
+        sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        sw.setTrackTintList(ColorStateList.valueOf(value ? C_BLUE : C_TRACK));
+        sw.setPadding(0, 0, 0, 0);
+        row.addView(sw, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sw.setOnCheckedChangeListener((b, c) -> {
+            sw.setTrackTintList(ColorStateList.valueOf(c ? C_BLUE : C_TRACK));
+            if (extra != null) extra.onCheckedChanged(b, c);
+        });
+        card.addView(row);
+        return sw;
+    }
+
+    private View actionRow(LinearLayout card, String label, String sub, View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setClickable(true);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(C_TEXT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(C_MUTED);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        texts.addView(t);
+        texts.addView(s);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chev = new TextView(this);
+        chev.setText(getString(R.string.glyph_chevron));
+        chev.setTextColor(0xFF8E8E93);
+        chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        row.addView(chev);
+
+        TypedValue tv = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+            row.setBackgroundResource(tv.resourceId);
+        }
+        row.setOnClickListener(l);
+        card.addView(row);
+        return row;
+    }
+
+    private void setHero(int cardColor, int accent, String title, String sub) {
+        ui.post(() -> {
+            heroCard.setBackground(bg(cardColor, 16));
+            heroCard.invalidateOutline();
+            heroTitle.setText(title);
+            heroSub.setText(sub);
+            heroTitle.setTextColor(C_TEXT);
+            heroSub.setTextColor(C_TEXT);
+            // same mapping as GhostLock: CheckCircleOutline / ErrorOutline / plain circle
+            heroIcon.setIcon(accent == C_GREEN ? HeroIcon.CHECK
+                    : accent == C_MUTED ? HeroIcon.NONE
+                    : HeroIcon.ALERT, accent);
+        });
+    }
+
+    /**
+     * Material-style outlined status glyph (circle + check / ! / minus), drawn
+     * instead of using a text glyph: a font glyph is not centred inside its
+     * bounding box, so the "bleeding corner" trick shifted it.
+     */
+    private static class HeroIcon extends View {
+        static final int NONE = 0;
+        static final int CHECK = 1;
+        static final int ALERT = 2;
+
+        private int kind = NONE;
+        private int tint = Color.WHITE;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        HeroIcon(Context c) {
+            super(c);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void setIcon(int kind, int tint) {
+            this.kind = kind;
+            this.tint = tint;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float stroke = 8f * (Math.min(w, h) / 110f);
+            float r = Math.min(w, h) / 2f - stroke / 2f;
+
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(tint);
+            canvas.drawCircle(w / 2f, h / 2f, r, paint);
+
+            if (kind == CHECK) {
+                path.reset();
+                path.moveTo(w * 0.31f, h * 0.52f);
+                path.lineTo(w * 0.45f, h * 0.66f);
+                path.lineTo(w * 0.70f, h * 0.38f);
+                canvas.drawPath(path, paint);
+            } else if (kind == ALERT) {
+                canvas.drawLine(w * 0.5f, h * 0.29f, w * 0.5f, h * 0.57f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(w * 0.5f, h * 0.71f, 4.5f * stroke / 8f, paint);
+            }
+        }
+    }
+
+    private void toast(String s) {
+        ui.post(() -> Toast.makeText(this, s, Toast.LENGTH_SHORT).show());
+    }
+
+    // --------------------------------------------------------------- log ----
+
+    /** Coalesced redraw: one setText per burst of lines, not one per line. */
+    private final Runnable flushLog = () -> {
+        String cur;
+        synchronized (logBuf) {
+            cur = logBuf.toString();
+        }
+        if (cur.length() > 120_000) cur = cur.substring(cur.length() - 120_000);
+        if (logText != null) logText.setText(cur);
+        if (logScroll != null) {
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    };
+
+    private void appendLog(final String line) {
+        Log.i(TAG, line);
+        synchronized (logBuf) {
+            if (logBuf.length() > 400_000) logBuf.delete(0, 200_000);
+            logBuf.append(line).append('\n');
+        }
+        if (!showLog) return;
+        if (!logDirty.compareAndSet(false, true)) return;
+        ui.post(() -> {
+            logDirty.set(false);
+            flushLog.run();
+        });
+    }
+
+    private void clearLog() {
+        synchronized (logBuf) {
+            logBuf.setLength(0);
+        }
+        if (logText != null) logText.setText("");
+    }
+
+    private String logText() {
+        synchronized (logBuf) {
+            return logBuf.toString();
+        }
+    }
+
+    private void openLogDialog() {
+        if (logDialog != null && logDialog.isShowing()) {
+            logDialog.dismiss();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(20), dp(12), dp(20), dp(20));
+
+        // GhostLock's OverlayBottomSheet: title on the left, icon actions on the right
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(getString(R.string.log_title));
+        t.setTextColor(C_TEXT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        head.addView(t, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(iconButton(getString(R.string.glyph_copy), v -> copyLog()));
+        head.addView(iconButton(getString(R.string.glyph_close), v -> {
+            if (logDialog != null) logDialog.dismiss();
+        }));
+        box.addView(head);
+
+        TextView sub = new TextView(this);
+        sub.setText(LOGDIR);
+        sub.setTextColor(C_MUTED);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setPadding(0, dp(2), 0, dp(12));
+        box.addView(sub);
+
+        logText = new TextView(this);
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        logText.setLineSpacing(dp(4), 1f);
+        logText.setTextColor(0xFFD1D5DB);
+        logText.setTextIsSelectable(true);
+        logText.setFocusable(false);
+        logText.setFocusableInTouchMode(false);
+        logText.setText(logText());
+        logScroll = new ScrollView(this);
+        logScroll.setBackground(bg(0xFF0B1220, 8));
+        logScroll.setPadding(dp(12), dp(12), dp(12), dp(12));
+        logScroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        logScroll.addView(logText);
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
+        box.addView(logScroll, logLp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(12), 0, 0);
+        row.addView(smallButton(getString(R.string.btn_copy), v -> copyLog()),
+                smallLp(0));
+        row.addView(smallButton(getString(R.string.btn_share), v -> shareLog()),
+                smallLp(1));
+        row.addView(smallButton(getString(R.string.btn_clear), v -> clearLog()),
+                smallLp(2));
+        box.addView(row);
+
+        Button close = new Button(this);
+        close.setText(getString(R.string.btn_close));
+        close.setAllCaps(false);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        close.setTextColor(Color.WHITE);
+        close.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        close.setBackground(bg(C_BLUE, 14));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        clp.topMargin = dp(12);
+        box.addView(close, clp);
+        close.setOnClickListener(v -> logDialog.dismiss());
+
+        logDialog = new Dialog(this);
+        logDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        logDialog.setContentView(box);
+        logDialog.setCanceledOnTouchOutside(true);
+        logDialog.setOnDismissListener(d -> {
+            logDialog = null;
+            logText = null;
+            logScroll = null;
+        });
+        logDialog.show();
+        styleDialog(logDialog, Gravity.BOTTOM);
+    }
+
+    private void styleDialog(Dialog d, int gravity) {
+        Window w = d.getWindow();
+        if (w == null) return;
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        WindowManager.LayoutParams p = w.getAttributes();
+        p.dimAmount = 0.6f;
+        p.gravity = gravity;
+        if (gravity == Gravity.BOTTOM) p.y = dp(20);
+        w.setAttributes(p);
+        int width = getResources().getDisplayMetrics().widthPixels - dp(24);
+        w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private Button smallButton(String text, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTextColor(C_TEXT);
+        b.setBackground(bg(0xFF333333, 14));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams smallLp(int index) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        if (index > 0) lp.leftMargin = dp(8);
+        return lp;
+    }
+
+    private Button iconButton(String glyph, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(glyph);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        b.setTextColor(C_TEXT);
+        b.setBackground(null);
+        b.setMinimumWidth(dp(44));
+        b.setMinimumHeight(dp(44));
+        b.setPadding(0, 0, 0, 0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void copyLog() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("lpe log", logText()));
+        toast(getString(R.string.toast_log_copied));
+    }
+
+    private void shareLog() {
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TEXT, logText());
+        startActivity(Intent.createChooser(i, getString(R.string.share_log_chooser)));
+    }
+
+    // ----------------------------------------------------------- shizuku ----
+
+    private boolean shizukuReady() {
+        try {
+            return Shizuku.pingBinder();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean hasPermission() {
+        try {
+            return Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void requestPermission() {
+        try {
+            if (Shizuku.shouldShowRequestPermissionRationale()) {
+                toast(getString(R.string.toast_perm_rationale));
+            }
+            Shizuku.requestPermission(REQ_PERM);
+        } catch (Throwable t) {
+            toast(getString(R.string.toast_perm_request_failed, String.valueOf(t)));
+        }
+    }
+
+    // -------------------------------------------------------------- shell ---
+
+    private Process shell(String cmd) throws Exception {
+        // cwd must exist even before the binary is installed
+        return Shizuku.newProcess(new String[]{"sh", "-c", cmd}, ENV, "/data/local/tmp");
+    }
+
+    private static void closeQuietly(OutputStream out) {
+        try {
+            out.close();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Thread drain(final InputStream in, final ByteArrayOutputStream sink) {
+        Thread t = new Thread(() -> {
+            byte[] buf = new byte[8192];
+            int n;
+            try {
+                while ((n = in.read(buf)) > 0) {
+                    synchronized (sink) {
+                        sink.write(buf, 0, n);
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private String exec(String cmd, int timeoutSec) throws Exception {
+        Process p = shell(cmd);
+        closeQuietly(p.getOutputStream());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Thread t1 = drain(p.getInputStream(), out);
+        Thread t2 = drain(p.getErrorStream(), out);
+        if (!awaitExit(p, timeoutSec)) {
+            p.destroy();
+            throw new IOException("timeout: " + cmd);
+        }
+        t1.join(2000);
+        t2.join(2000);
+        synchronized (out) {
+            return out.toString("UTF-8");
+        }
+    }
+
+    /**
+     * Process.waitFor(timeout, unit) is inherited and polls exitValue(), which throws
+     * for a still-running ShizukuRemoteProcess; the SDK ships its own waitForTimeout()
+     * that asks the Shizuku server instead.
+     */
+    private static boolean awaitExit(Process p, long timeoutSec) throws InterruptedException {
+        if (p instanceof ShizukuRemoteProcess) {
+            return ((ShizukuRemoteProcess) p).waitForTimeout(timeoutSec, TimeUnit.SECONDS);
+        }
+        return p.waitFor(timeoutSec, TimeUnit.SECONDS);
+    }
+
+    private static int exitCode(Process p) {
+        try {
+            return p.exitValue();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static boolean alive(Process p) {
+        if (p instanceof ShizukuRemoteProcess) {
+            try {
+                return ((ShizukuRemoteProcess) p).alive();
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+        try {
+            p.exitValue();
+            return false;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private Map<String, String> preflight() throws Exception {
+        String script =
+                "bi=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\n" +
+                "echo \"boot=$bi\"\n" +
+                "if grep -q '^kernelsu ' /proc/modules 2>/dev/null; then echo ksu=1; else echo ksu=0; fi\n" +
+                "echo \"marker=$(cat " + MARKER + " 2>/dev/null)\"\n" +
+                "echo \"sha=$(sha256sum " + BIN + " 2>/dev/null | cut -d' ' -f1)\"\n" +
+                "echo \"size=$(stat -c %s " + BIN + " 2>/dev/null)\"\n" +
+                "echo \"user=$(id -u 2>/dev/null)\"\n" +
+                "echo \"ctx=$(id -Z 2>/dev/null)\"\n" +
+                "echo \"model=$(getprop ro.product.model 2>/dev/null)\"\n" +
+                "echo \"kernel=$(uname -r 2>/dev/null)\"\n";
+        String raw = exec(script, 20);
+        Map<String, String> m = new HashMap<>();
+        for (String line : raw.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0) m.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
+        }
+        return m;
+    }
+
+    private void refreshStatus() {
+        refreshStatus(true);
+    }
+
+    /**
+     * @param updateHero false for the post-run refresh: it only updates the
+     *                   info values, so the "Root obtained" verdict stays visible.
+     */
+    private void refreshStatus(final boolean updateHero) {
+        if (refreshing) return;
+        refreshing = true;
+        new Thread(() -> {
+            try {
+                stShizuku = shizukuReady();
+                if (!stShizuku) {
+                    stPerm = false;
+                    if (updateHero) setHero(C_RED_BG, C_RED,
+                            getString(R.string.hero_shizuku_off_title),
+                            getString(R.string.hero_shizuku_off_sub));
+                    ui.post(this::renderValues);
+                    return;
+                }
+                stPerm = hasPermission();
+                try {
+                    stApi = Shizuku.getVersion();
+                } catch (Throwable ignored) {
+                }
+                if (!stPerm) {
+                    if (updateHero) setHero(C_AMBER_BG, C_AMBER,
+                            getString(R.string.hero_need_perm_title),
+                            getString(R.string.hero_need_perm_sub));
+                    ui.post(this::renderValues);
+                    ui.post(() -> {
+                        if (!askedPerm) {
+                            askedPerm = true;
+                            requestPermission();
+                        }
+                    });
+                    return;
+                }
+                Map<String, String> st = preflight();
+                stBoot = nz(st.get("boot"));
+                stKsu = nz(st.get("ksu"));
+                stMarker = nz(st.get("marker"));
+                stSha = nz(st.get("sha"));
+                stSize = nz(st.get("size"));
+                stModel = nz(st.get("model"));
+                stKernel = nz(st.get("kernel"));
+                stUid = nz(st.get("user"));
+                stCtx = nz(st.get("ctx"));
+
+                if ("1".equals(stKsu)) {
+                    if (updateHero) setHero(C_AMBER_BG, C_AMBER,
+                            getString(R.string.hero_ksu_loaded_title),
+                            getString(R.string.hero_ksu_loaded_sub));
+                } else if (!ASSET_SHA.equalsIgnoreCase(stSha)) {
+                    if (updateHero) setHero(C_AMBER_BG, C_AMBER,
+                            getString(R.string.hero_need_bin_title),
+                            getString(R.string.hero_need_bin_sub));
+                } else {
+                    if (updateHero) setHero(C_GREEN_BG, C_GREEN,
+                            getString(R.string.hero_ready_title),
+                            getString(R.string.hero_ready_sub, stUid, stApi));
+                }
+                ui.post(this::renderValues);
+            } catch (Throwable t) {
+                if (updateHero) setHero(C_RED_BG, C_RED,
+                        getString(R.string.hero_check_error_title), String.valueOf(t.getMessage()));
+            } finally {
+                refreshing = false;
+            }
+        }, "status").start();
+    }
+
+    private void renderValues() {
+        if (!stShizuku || !stPerm) {
+            String dash = getString(R.string.value_dash);
+            vModel.setText(dash);
+            vKernel.setText(dash);
+            vBoot.setText(dash);
+            vKsu.setText(dash);
+            vMarker.setText(dash);
+            vLpe.setText(dash);
+            vShell.setText(dash);
+            return;
+        }
+        String dash = getString(R.string.value_dash);
+        vModel.setText(stModel.isEmpty() ? dash : stModel);
+        vKernel.setText(stKernel.isEmpty() ? dash : stKernel);
+        vBoot.setText(stBoot.isEmpty() ? dash : stBoot);
+        vKsu.setText("1".equals(stKsu) ? getString(R.string.value_loaded)
+                : getString(R.string.value_not_loaded));
+        if (stMarker.isEmpty()) vMarker.setText(getString(R.string.value_none));
+        else if (stMarker.equals(stBoot)) vMarker.setText(
+                getString(R.string.value_marker_current, stMarker));
+        else vMarker.setText(stMarker);
+        if (stSha.isEmpty()) {
+            vLpe.setText(getString(R.string.value_none));
+        } else {
+            boolean ok = ASSET_SHA.equalsIgnoreCase(stSha);
+            vLpe.setText(getString(ok ? R.string.value_lpe_ok : R.string.value_lpe_mismatch,
+                    stSize, stSha.substring(0, 12)));
+        }
+        if (stUid.isEmpty()) vShell.setText(getString(R.string.value_dash));
+        else vShell.setText(getString(R.string.value_shell, stUid,
+                stCtx.isEmpty() ? "?" : stCtx));
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
+    // ------------------------------------------------------------- binary ---
+
+    private boolean installBinary(boolean force) {
+        if (busy || stopping) {
+            toast(getString(R.string.toast_busy_other));
+            return false;
+        }
+        if (!stShizuku || !stPerm) {
+            toast(getString(R.string.toast_need_shizuku));
+            refreshStatus();
+            return false;
+        }
+        setBusy(true, getString(R.string.busy_installing));
+        new Thread(() -> {
+            try {
+                String cur = exec("sha256sum " + BIN + " 2>/dev/null | cut -d' ' -f1", 20).trim();
+                if (!force && ASSET_SHA.equalsIgnoreCase(cur)) {
+                    appendLog(getString(R.string.log_bin_present));
+                    refreshStatus();
+                    return;
+                }
+                appendLog(getString(R.string.log_install_start, ASSET_SIZE));
+                installBinarySync();
+                String got = exec("sha256sum " + BIN + " 2>/dev/null | cut -d' ' -f1", 20).trim();
+                if (ASSET_SHA.equalsIgnoreCase(got)) {
+                    appendLog(getString(R.string.log_install_done));
+                } else {
+                    appendLog(getString(R.string.log_install_sha, got));
+                }
+                refreshStatus();
+            } catch (Throwable t) {
+                appendLog(getString(R.string.log_install_error, String.valueOf(t)));
+            } finally {
+                setBusy(false, null);
+            }
+        }, "install").start();
+        return true;
+    }
+
+    private void installBinarySync() throws Exception {
+        Process p = Shizuku.newProcess(new String[]{"sh", "-c",
+                        "mkdir -p " + DIR + " " + LOGDIR + " && cat > " + BIN + " && chmod 0755 " + BIN},
+                ENV, "/data/local/tmp");
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Thread te = drain(p.getErrorStream(), err);
+        long deadline = SystemClock.elapsedRealtime() + 60_000L;
+        try (InputStream in = getAssets().open("lpe");
+             OutputStream out = p.getOutputStream()) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    throw new IOException(getString(R.string.error_cat_stdin, 60));
+                }
+            }
+        } catch (IOException e) {
+            p.destroy();
+            throw e;
+        }
+        if (!awaitExit(p, 60)) {
+            p.destroy();
+            throw new IOException(getString(R.string.error_write_timeout));
+        }
+        te.join(2000);
+        int rc = exitCode(p);
+        String e = err.toString("UTF-8").trim();
+        if (!e.isEmpty()) appendLog(getString(R.string.log_install_stderr, e));
+        if (rc != 0) throw new IOException(getString(R.string.error_install_exit, rc));
+    }
+
+    // ---------------------------------------------------------------- run ---
+
+    private void confirmAndStart(boolean probe) {
+        if (!stShizuku) {
+            toast(getString(R.string.toast_shizuku_not_running));
+            refreshStatus();
+            return;
+        }
+        if (!stPerm) {
+            requestPermission();
+            return;
+        }
+        if (busy || stopping) {
+            toast(getString(R.string.toast_already_running));
+            return;
+        }
+
+        String what = probe ? getString(R.string.confirm_what_probe)
+                : getString(R.string.confirm_what_run);
+        String text = getString(R.string.confirm_body,
+                stBoot,
+                "1".equals(stKsu) ? getString(R.string.value_loaded)
+                        : getString(R.string.value_not_loaded),
+                stMarker.isEmpty() ? getString(R.string.value_none) : stMarker,
+                stSize,
+                what);
+
+        // GhostLock-style confirm sheet
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(24), dp(22), dp(24), dp(18));
+
+        // GhostLock's OverlayDialog: centered bold title, dim body, blue pill
+        TextView t = new TextView(this);
+        t.setText(probe ? getString(R.string.confirm_title_probe)
+                : getString(R.string.confirm_title_run));
+        t.setTextColor(C_TEXT);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+
+        TextView body = new TextView(this);
+        body.setText(text);
+        body.setTextColor(C_VALUE);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        body.setLineSpacing(dp(3), 1f);
+        body.setPadding(0, dp(12), 0, dp(20));
+        box.addView(body);
+
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        Button go = new Button(this);
+        go.setText(getString(R.string.btn_run));
+        go.setAllCaps(false);
+        go.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        go.setTextColor(Color.WHITE);
+        go.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        go.setBackground(bg(C_BLUE, 14));
+        box.addView(go, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        TextView cancel = new TextView(this);
+        cancel.setText(getString(R.string.btn_cancel));
+        cancel.setTextColor(C_MUTED);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(14), 0, dp(6));
+        box.addView(cancel);
+
+        go.setOnClickListener(v -> {
+            d.dismiss();
+            startWork(probe);
+        });
+        cancel.setOnClickListener(v -> d.dismiss());
+
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
+    }
+
+    private void startWork(final boolean probe) {
+        if (busy || stopping) {
+            toast(getString(R.string.toast_already_running));
+            return;
+        }
+        final boolean allowLoaded = swLoaded.isChecked();
+        final boolean allowSecond = swSecond.isChecked();
+
+        setBusy(true, null);
+        setHero(C_AMBER_BG, C_AMBER, getString(R.string.hero_running_title),
+                getString(R.string.hero_running_sub, probe ? "probe" : "run"));
+        if (showLog && logDialog == null) openLogDialog();
+
+        new Thread(() -> {
+            try {
+                Map<String, String> st = preflight();
+                String boot = nz(st.get("boot"));
+                String sha = nz(st.get("sha"));
+                stBoot = boot;
+                stKsu = nz(st.get("ksu"));
+                stMarker = nz(st.get("marker"));
+                stSha = sha;
+                stSize = nz(st.get("size"));
+                stModel = nz(st.get("model"));
+                stKernel = nz(st.get("kernel"));
+                stUid = nz(st.get("user"));
+                stCtx = nz(st.get("ctx"));
+
+                if (!ASSET_SHA.equalsIgnoreCase(sha)) {
+                    appendLog(getString(R.string.log_extract_assets));
+                    installBinarySync();
+                    st = preflight();
+                    boot = nz(st.get("boot"));
+                    sha = nz(st.get("sha"));
+                    stBoot = boot;
+                    stKsu = nz(st.get("ksu"));
+                    stMarker = nz(st.get("marker"));
+                    stSha = sha;
+                    stSize = nz(st.get("size"));
+                    stUid = nz(st.get("user"));
+                    stCtx = nz(st.get("ctx"));
+                }
+                if (!ASSET_SHA.equalsIgnoreCase(sha)) {
+                    throw new IOException(getString(R.string.error_prepare_bin, BIN,
+                            sha.isEmpty() ? getString(R.string.value_none)
+                                    : sha.substring(0, Math.min(12, sha.length()))));
+                }
+
+                appendLog("shell: uid=" + nz(st.get("user")) + " ctx=" + nz(st.get("ctx")) +
+                        " boot=" + boot);
+
+                if (!probe) {
+                    if ("1".equals(st.get("ksu")) && !allowLoaded) {
+                        throw new IOException(getString(R.string.error_ksu_loaded));
+                    }
+                    if (!boot.isEmpty() && boot.equals(nz(st.get("marker"))) && !allowSecond) {
+                        throw new IOException(getString(R.string.error_boot_ran));
+                    }
+                }
+
+                runProcess(probe ? "probe" : "run", boot, !probe);
+            } catch (Throwable t) {
+                appendLog(getString(R.string.log_error, String.valueOf(t.getMessage())));
+                toast(String.valueOf(t.getMessage()));
+                setHero(C_RED_BG, C_RED, getString(R.string.hero_stopped_title),
+                        String.valueOf(t.getMessage()));
+            } finally {
+                finishWork();
+            }
+        }, "lpe-work").start();
+    }
+
+    private void runProcess(String arg, String boot, boolean writeMarker) throws Exception {
+        final long t0 = SystemClock.elapsedRealtime();
+        String cmd = "cd " + DIR + " && echo $$ > " + PIDF + " && exec ./lpe " + arg;
+        appendLog("$ lpe " + arg);
+
+        Process p = Shizuku.newProcess(new String[]{"sh", "-c", cmd}, ENV, DIR);
+        proc = p;
+
+        // read the pipes before anything else, otherwise a chatty lpe fills the
+        // 64 KB pipe buffer and blocks while we are still writing the marker
+        Thread t1 = stream(p.getInputStream());
+        Thread t2 = stream(p.getErrorStream());
+
+        try {
+            if (writeMarker && boot != null && !boot.isEmpty()) {
+                try {
+                    exec("echo " + boot + " > " + MARKER, 10);
+                } catch (Throwable t) {
+                    appendLog(getString(R.string.log_marker_fail, String.valueOf(t)));
+                }
+            }
+
+            ui.postDelayed(timeoutKill, RUN_TIMEOUT_MS);
+
+            int rc = p.waitFor();
+            long dt = SystemClock.elapsedRealtime() - t0;
+            t1.join(3000);
+            t2.join(3000);
+            appendLog(String.format(Locale.US, "exit=%d  %.1f s", rc, dt / 1000.0));
+
+            exec("rm -f " + PIDF + " 2>/dev/null; true", 10);
+
+            String post = exec("echo \"uid=$(id -u)\"; " +
+                    "if grep -q '^kernelsu ' /proc/modules; then echo ksu=1; else echo ksu=0; fi; " +
+                    "echo \"enforce=$(cat /sys/fs/selinux/enforce 2>/dev/null)\"; " +
+                    "echo \"taint=$(cat /proc/sys/kernel/tainted 2>/dev/null)\"", 20);
+            for (String line : post.split("\n")) {
+                if (!line.trim().isEmpty()) appendLog("post: " + line.trim());
+            }
+
+            dumpLog();
+
+            if (writeMarker) {
+                boolean live;
+                boolean root;
+                synchronized (logBuf) {
+                    live = logBuf.indexOf("[ksu] module live") >= 0;
+                    root = logBuf.indexOf("child report uid=0") >= 0;
+                }
+                if (rc == 0 && live) {
+                    setHero(C_GREEN_BG, C_GREEN, getString(R.string.hero_root_title),
+                            getString(root ? R.string.hero_root_sub_uid : R.string.hero_root_sub));
+                } else {
+                    setHero(C_RED_BG, C_RED, getString(R.string.hero_failed_title),
+                            getString(live ? R.string.hero_failed_sub
+                                    : R.string.hero_failed_sub_nomod, rc));
+                }
+            } else {
+                setHero(rc == 0 ? C_GREEN_BG : C_RED_BG, rc == 0 ? C_GREEN : C_RED,
+                        getString(rc == 0 ? R.string.hero_probe_ok : R.string.hero_probe_error),
+                        getString(R.string.hero_failed_sub, rc));
+            }
+            toast(rc == 0 ? getString(R.string.toast_done)
+                    : getString(R.string.toast_exit, rc));
+            refreshStatus(false);
+        } finally {
+            ui.removeCallbacks(timeoutKill);
+            proc = null;
+            if (alive(p)) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private Thread stream(final InputStream in) {
+        Thread t = new Thread(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+                String line;
+                while ((line = r.readLine()) != null) appendLog(line);
+            } catch (IOException ignored) {
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private void dumpLog() {
+        String all = logText();
+        String name = "app-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".log";
+        try {
+            Process p = shell("mkdir -p " + LOGDIR + " && cat > " + LOGDIR + "/" + name);
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            Thread te = drain(p.getErrorStream(), err);
+            try (OutputStream out = p.getOutputStream()) {
+                out.write(all.getBytes("UTF-8"));
+            }
+            boolean done = awaitExit(p, 30);
+            te.join(2000);
+            String e = err.toString("UTF-8").trim();
+            if (!done) {
+                p.destroy();
+                appendLog(getString(R.string.log_save_timeout));
+            } else if (exitCode(p) != 0) {
+                appendLog(getString(R.string.log_save_exit, exitCode(p),
+                        e.isEmpty() ? "" : " " + e));
+            } else {
+                appendLog(getString(R.string.log_saved, LOGDIR + "/" + name));
+            }
+        } catch (Throwable t) {
+            appendLog(getString(R.string.log_save_error, String.valueOf(t)));
+        }
+    }
+
+    private void killProcess() {
+        if (stopping) return;
+        stopping = true;
+        new Thread(() -> {
+            try {
+                String pid = exec("cat " + PIDF + " 2>/dev/null", 10).trim();
+                appendLog(pid.isEmpty() ? getString(R.string.log_stopping)
+                        : getString(R.string.log_stopping_pid, pid));
+                Process p = proc;
+                if (pid.matches("\\d+")) {
+                    exec("kill -9 " + pid + " 2>/dev/null; true", 10);
+                }
+                if (p != null) {
+                    try {
+                        p.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                exec("if [ \"$(cat " + PIDF + " 2>/dev/null)\" = \"" + pid +
+                        "\" ]; then rm -f " + PIDF + "; fi; true", 10);
+            } catch (Throwable t) {
+                appendLog(getString(R.string.log_stop_error, String.valueOf(t)));
+            } finally {
+                stopping = false;
+            }
+        }, "stop").start();
+    }
+
+    private void finishWork() {
+        setBusy(false, null);
+    }
+
+    /**
+     * Single place that owns the busy flag and the bottom button. A null label
+     * means "running an exploit, the button is a working Stop"; any other label
+     * is a background job, the button just shows it and stays disabled.
+     */
+    private void setBusy(final boolean on, final String label) {
+        busy = on;
+        ui.post(() -> {
+            boolean stoppable = on && label == null;
+            btnPrimary.setText(on ? (label == null ? getString(R.string.btn_stop) : label)
+                    : getString(R.string.btn_run));
+            btnPrimary.setBackground(bg(stoppable ? C_RED_BG : C_BLUE, 32));
+            btnPrimary.setTextColor(stoppable ? C_RED : Color.WHITE);
+            btnPrimary.setEnabled(!on || stoppable);
+            rowProbe.setAlpha(on ? 0.4f : 1f);
+            rowProbe.setEnabled(!on);
+            rowInstall.setAlpha(on ? 0.4f : 1f);
+            rowInstall.setEnabled(!on);
+            if (on) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+}

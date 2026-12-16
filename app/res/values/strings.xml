@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RootMeIqooZ10</string>
+
+    <!-- Hero status -->
+    <string name="hero_checking_title">Checking…</string>
+    <string name="hero_checking_sub">looking at Shizuku</string>
+    <string name="hero_shizuku_off_title">Shizuku is not running</string>
+    <string name="hero_shizuku_off_sub">start Shizuku via adb, then tap the card</string>
+    <string name="hero_need_perm_title">Permission required</string>
+    <string name="hero_need_perm_sub">tap Run to request it from Shizuku</string>
+    <string name="hero_ksu_loaded_title">KernelSU loaded</string>
+    <string name="hero_ksu_loaded_sub">late-load will be a no-op — a reboot is needed for testing</string>
+    <string name="hero_need_bin_title">Binary required</string>
+    <string name="hero_need_bin_sub">will extract it from assets on launch</string>
+    <string name="hero_ready_title">Ready</string>
+    <string name="hero_ready_sub">Shizuku uid %1$s · API %2$d</string>
+    <string name="hero_check_error_title">Check failed</string>
+    <string name="hero_running_title">Running</string>
+    <string name="hero_running_sub">lpe %1$s</string>
+    <string name="hero_stopped_title">Stopped</string>
+    <string name="hero_root_title">Root obtained</string>
+    <string name="hero_root_sub">exit=0 · module live</string>
+    <string name="hero_root_sub_uid">exit=0 · module live · uid=0</string>
+    <string name="hero_failed_title">Did not work</string>
+    <string name="hero_failed_sub">exit=%1$d</string>
+    <string name="hero_failed_sub_nomod">exit=%1$d · module not loaded</string>
+    <string name="hero_probe_ok">probe OK</string>
+    <string name="hero_probe_error">probe error</string>
+
+    <!-- Card labels -->
+    <string name="label_device">Device</string>
+    <string name="label_kernel">Kernel</string>
+    <string name="label_boot_id">boot_id</string>
+    <string name="label_ksu">KernelSU</string>
+    <string name="label_marker">Boot marker</string>
+    <string name="label_lpe">lpe</string>
+    <string name="label_shell">Shell</string>
+
+    <!-- Switch rows -->
+    <string name="switch_show_log">Show output</string>
+    <string name="switch_show_log_sub">live log</string>
+    <string name="switch_ksu_loaded">KSU already loaded</string>
+    <string name="switch_ksu_loaded_sub">allow no-op late-load</string>
+    <string name="switch_repeat_boot">Repeat on this boot</string>
+    <string name="switch_repeat_boot_sub">ignore boot_id marker</string>
+
+    <!-- Action rows -->
+    <string name="action_more">More</string>
+    <string name="action_more_sub">logs and tools</string>
+    <string name="action_probe">Probe</string>
+    <string name="action_probe_sub">lpe probe, read-only</string>
+    <string name="action_install">Binary</string>
+    <string name="action_install_sub">reinstall from assets</string>
+
+    <!-- Buttons -->
+    <string name="btn_run">Run</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_share">Share</string>
+    <string name="btn_clear">Clear</string>
+    <string name="btn_close">Close</string>
+    <string name="btn_cancel">Cancel</string>
+
+    <!-- Log dialog and sharing -->
+    <string name="log_title">Log</string>
+    <string name="toast_log_copied">Log copied</string>
+    <string name="share_log_chooser">Share log</string>
+    <string name="log_saved">log saved: %1$s</string>
+    <string name="log_save_timeout">! log not saved: write timeout</string>
+    <string name="log_save_exit">! log not saved: exit=%1$d%2$s</string>
+    <string name="log_save_error">! failed to save log: %1$s</string>
+
+    <!-- Toasts / permissions -->
+    <string name="toast_perm_granted">Shizuku permission granted</string>
+    <string name="toast_perm_denied">Shizuku permission denied</string>
+    <string name="toast_perm_rationale">Allow access for RootMeIqooZ10 in Shizuku</string>
+    <string name="toast_perm_request_failed">Failed to request permission: %1$s</string>
+    <string name="toast_busy_other">another operation is running</string>
+    <string name="toast_need_shizuku">Shizuku and permission required first</string>
+    <string name="toast_shizuku_not_running">Shizuku is not running — start it and refresh status</string>
+    <string name="toast_already_running">already running</string>
+    <string name="toast_done">done</string>
+    <string name="toast_exit">exit=%1$d</string>
+
+    <!-- Values -->
+    <string name="value_dash">—</string>
+    <string name="glyph_chevron">›</string>
+    <string name="glyph_copy">⧉</string>
+    <string name="glyph_close">✕</string>
+    <string name="value_loaded">loaded</string>
+    <string name="value_not_loaded">not loaded</string>
+    <string name="value_none">none</string>
+    <string name="value_marker_current">%1$s  (this boot)</string>
+    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK</string>
+    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… MISMATCH</string>
+    <string name="value_shell">uid %1$s · %2$s</string>
+
+    <!-- Log lines -->
+    <string name="log_timeout">! timeout %1$d s, killing process</string>
+    <string name="log_start">RootMeIqooZ10 · lpe sha256 %1$s…</string>
+    <string name="log_install_stderr">[install] %1$s</string>
+    <string name="log_bin_present">binary already in place, sha256 matches</string>
+    <string name="log_install_start">installing binary from assets (%1$d B)</string>
+    <string name="log_install_done">binary installed, sha256 OK</string>
+    <string name="log_install_sha">! sha256 after install: %1$s</string>
+    <string name="log_install_error">! binary install error: %1$s</string>
+    <string name="log_extract_assets">lpe missing/different, extracting from assets</string>
+    <string name="log_error">! %1$s</string>
+    <string name="log_marker_fail">! marker NOT written (%1$s) — the next launch on this boot will pass the gate</string>
+    <string name="log_stopping">! stopping lpe</string>
+    <string name="log_stopping_pid">! stopping lpe (pid %1$s)</string>
+    <string name="log_stop_error">! stop: %1$s</string>
+
+    <!-- Confirm sheet -->
+    <string name="confirm_title_probe">Probe</string>
+    <string name="confirm_title_run">Get root?</string>
+    <string name="confirm_what_probe">probe (read-only)</string>
+    <string name="confirm_what_run">run (gain root)</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nmarker: %3$s\nlpe: %4$s B\n\nRun lpe %5$s?</string>
+
+    <!-- Errors -->
+    <string name="busy_installing">Installing…</string>
+    <string name="error_cat_stdin">cat on device does not read stdin (%1$d s)</string>
+    <string name="error_write_timeout">binary write timeout</string>
+    <string name="error_install_exit">install exit=%1$d</string>
+    <string name="error_prepare_bin">failed to prepare %1$s (sha=%2$s)</string>
+    <string name="error_ksu_loaded">kernelsu is already loaded — late-load will be a no-op; a reboot or the KSU already loaded switch is needed</string>
+    <string name="error_boot_ran">already launched on this boot; a reboot or the Repeat on this boot switch is needed</string>
+</resources>

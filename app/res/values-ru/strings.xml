@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RootMeIqooZ10</string>
+
+    <!-- Hero status -->
+    <string name="hero_checking_title">Проверка…</string>
+    <string name="hero_checking_sub">смотрю Shizuku</string>
+    <string name="hero_shizuku_off_title">Shizuku не запущен</string>
+    <string name="hero_shizuku_off_sub">подними Shizuku через adb, затем нажми на карточку</string>
+    <string name="hero_need_perm_title">Нужно разрешение</string>
+    <string name="hero_need_perm_sub">нажми «Запустить», чтобы запросить у Shizuku</string>
+    <string name="hero_ksu_loaded_title">KernelSU загружен</string>
+    <string name="hero_ksu_loaded_sub">late-load будет no-op — для теста нужен ребут</string>
+    <string name="hero_need_bin_title">Нужен бинарник</string>
+    <string name="hero_need_bin_sub">извлеку из assets при запуске</string>
+    <string name="hero_ready_title">Готов</string>
+    <string name="hero_ready_sub">Shizuku uid %1$s · API %2$d</string>
+    <string name="hero_check_error_title">Ошибка проверки</string>
+    <string name="hero_running_title">Выполняется</string>
+    <string name="hero_running_sub">lpe %1$s</string>
+    <string name="hero_stopped_title">Остановлено</string>
+    <string name="hero_root_title">Root получен</string>
+    <string name="hero_root_sub">exit=0 · module live</string>
+    <string name="hero_root_sub_uid">exit=0 · module live · uid=0</string>
+    <string name="hero_failed_title">Не сработало</string>
+    <string name="hero_failed_sub">exit=%1$d</string>
+    <string name="hero_failed_sub_nomod">exit=%1$d · модуль не загружен</string>
+    <string name="hero_probe_ok">probe OK</string>
+    <string name="hero_probe_error">probe ошибка</string>
+
+    <!-- Card labels -->
+    <string name="label_device">Устройство</string>
+    <string name="label_kernel">Ядро</string>
+    <string name="label_boot_id">boot_id</string>
+    <string name="label_ksu">KernelSU</string>
+    <string name="label_marker">Маркер загрузки</string>
+    <string name="label_lpe">lpe</string>
+    <string name="label_shell">Shell</string>
+
+    <!-- Switch rows -->
+    <string name="switch_show_log">Показывать вывод</string>
+    <string name="switch_show_log_sub">лог в реальном времени</string>
+    <string name="switch_ksu_loaded">KSU уже загружен</string>
+    <string name="switch_ksu_loaded_sub">разрешить no-op late-load</string>
+    <string name="switch_repeat_boot">Повтор на этой загрузке</string>
+    <string name="switch_repeat_boot_sub">игнорировать маркер boot_id</string>
+
+    <!-- Action rows -->
+    <string name="action_more">Дополнительно</string>
+    <string name="action_more_sub">логи и инструменты</string>
+    <string name="action_probe">Проверить</string>
+    <string name="action_probe_sub">lpe probe, только чтение</string>
+    <string name="action_install">Бинарник</string>
+    <string name="action_install_sub">переустановить из assets</string>
+
+    <!-- Buttons -->
+    <string name="btn_run">Запустить</string>
+    <string name="btn_stop">Остановить</string>
+    <string name="btn_copy">Копировать</string>
+    <string name="btn_share">Поделиться</string>
+    <string name="btn_clear">Очистить</string>
+    <string name="btn_close">Закрыть</string>
+    <string name="btn_cancel">Отмена</string>
+
+    <!-- Log dialog and sharing -->
+    <string name="log_title">Лог</string>
+    <string name="toast_log_copied">Лог скопирован</string>
+    <string name="share_log_chooser">Поделиться логом</string>
+    <string name="log_saved">лог сохранён: %1$s</string>
+    <string name="log_save_timeout">! лог не сохранён: таймаут записи</string>
+    <string name="log_save_exit">! лог не сохранён: exit=%1$d%2$s</string>
+    <string name="log_save_error">! не смог сохранить лог: %1$s</string>
+
+    <!-- Toasts / permissions -->
+    <string name="toast_perm_granted">Разрешение Shizuku выдано</string>
+    <string name="toast_perm_denied">Разрешение Shizuku отклонено</string>
+    <string name="toast_perm_rationale">Разреши доступ для RootMeIqooZ10 в Shizuku</string>
+    <string name="toast_perm_request_failed">Не удалось запросить разрешение: %1$s</string>
+    <string name="toast_busy_other">сейчас выполняется другая операция</string>
+    <string name="toast_need_shizuku">Сначала Shizuku и разрешение</string>
+    <string name="toast_shizuku_not_running">Shizuku не запущен — подними его и обнови статус</string>
+    <string name="toast_already_running">уже выполняется</string>
+    <string name="toast_done">готово</string>
+    <string name="toast_exit">exit=%1$d</string>
+
+    <!-- Values -->
+    <string name="value_dash">—</string>
+    <string name="glyph_chevron">›</string>
+    <string name="glyph_copy">⧉</string>
+    <string name="glyph_close">✕</string>
+    <string name="value_loaded">загружен</string>
+    <string name="value_not_loaded">не загружен</string>
+    <string name="value_none">нет</string>
+    <string name="value_marker_current">%1$s  (эта загрузка)</string>
+    <string name="value_lpe_ok">%1$s B · sha256 %2$s… OK</string>
+    <string name="value_lpe_mismatch">%1$s B · sha256 %2$s… НЕ СОВПАДАЕТ</string>
+    <string name="value_shell">uid %1$s · %2$s</string>
+
+    <!-- Log lines -->
+    <string name="log_timeout">! таймаут %1$d с, убиваю процесс</string>
+    <string name="log_start">RootMeIqooZ10 · lpe sha256 %1$s…</string>
+    <string name="log_install_stderr">[install] %1$s</string>
+    <string name="log_bin_present">бинарник уже на месте, sha256 совпадает</string>
+    <string name="log_install_start">ставлю бинарник из assets (%1$d B)</string>
+    <string name="log_install_done">бинарник установлен, sha256 OK</string>
+    <string name="log_install_sha">! sha256 после установки: %1$s</string>
+    <string name="log_install_error">! ошибка установки бинарника: %1$s</string>
+    <string name="log_extract_assets">lpe отсутствует/другой, извлекаю из assets</string>
+    <string name="log_error">! %1$s</string>
+    <string name="log_marker_fail">! маркер НЕ записан (%1$s) — следующий запуск на этой загрузке пройдёт гейт</string>
+    <string name="log_stopping">! останавливаю lpe</string>
+    <string name="log_stopping_pid">! останавливаю lpe (pid %1$s)</string>
+    <string name="log_stop_error">! stop: %1$s</string>
+
+    <!-- Confirm sheet -->
+    <string name="confirm_title_probe">Проверка</string>
+    <string name="confirm_title_run">Получить root?</string>
+    <string name="confirm_what_probe">probe (только чтение)</string>
+    <string name="confirm_what_run">run (получение root)</string>
+    <string name="confirm_body">boot_id: %1$s\nkernelsu: %2$s\nмаркер: %3$s\nlpe: %4$s B\n\nЗапустить lpe %5$s?</string>
+
+    <!-- Errors -->
+    <string name="busy_installing">Установка…</string>
+    <string name="error_cat_stdin">cat на телефоне не читает stdin (%1$d с)</string>
+    <string name="error_write_timeout">timeout записи бинарника</string>
+    <string name="error_install_exit">install exit=%1$d</string>
+    <string name="error_prepare_bin">не удалось подготовить %1$s (sha=%2$s)</string>
+    <string name="error_ksu_loaded">kernelsu уже загружен — late-load будет no-op; нужен ребут или переключатель «KSU уже загружен»</string>
+    <string name="error_boot_ran">на этой загрузке уже запускались; нужен ребут или переключатель «Повтор на этой загрузке»</string>
+</resources>

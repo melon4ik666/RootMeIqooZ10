@@ -1,0 +1,150 @@
+# RootMeIqooZ10 — lpe launcher APK via Shizuku
+
+Runs `lpe` on the phone without a PC: commands are executed by Shizuku
+(uid 2000, `u:r:shell:s0` — the same context as `adb shell`), the binary is
+embedded in the APK and extracted automatically.
+
+The UI is bilingual: **English is the default**, Russian is used on Russian
+locales (Android resources, `res/values` / `res/values-ru`).
+
+## What is inside
+
+- `AndroidManifest.xml` — `ShizukuProvider` (authority `org.rootme.iqooz10.shizuku`),
+  permission `moe.shizuku.manager.permission.API_V23`, `minSdk 30`, `targetSdk 36`.
+- `src/org/rootme/iqooz10/MainActivity.java` — all logic: status, gates, launch,
+  log streaming, Stop, binary installation.
+- `res/values/strings.xml` — English strings (105 keys);
+  `res/values-ru/strings.xml` — Russian translation (same 105 keys).
+- `assets/lpe` — the exploit itself, `659672` B,
+  sha256 `128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c`.
+- `libs/*.jar` — Shizuku API **13.1.0** (`api`, `provider`, `aidl`, `shared`):
+  in 13.1.1+ `Shizuku.newProcess` became `private`, and 13.1.0 is the last
+  version with the public method, so that is what is used (details in
+  `libs/REPORT.md`).
+- `build.sh` — Gradle-free build: aapt2 compile/link → javac (JDK 17) → d8 →
+  zip → zipalign → apksigner.
+
+## Build
+
+```bash
+cd app
+./build.sh          # → app/RootMeIqooZ10.apk
+```
+
+The script checks that `assets/lpe` matches the expected size and sha256 and
+fails if the binary was replaced. It also compiles `res/` with
+`aapt2 compile`/`link --java` so `R.string.*` is generated for `javac`.
+
+## Install
+
+```bash
+adb install -r app/RootMeIqooZ10.apk
+```
+
+or open the APK with a file manager. The signature is a debug one
+(`app/debug.keystore`, generated on first build), so updates install over the
+existing app.
+
+## Interface
+
+Modelled after GhostLock — sources <https://github.com/alfzki/ghostlock-app>
+(Kotlin/Compose + the **Miuix** library, MIUI/HyperOS style). Source and palette
+notes are in `ref/ghostlock-notes.md`. This APK has no AndroidX, so the layout is
+built programmatically, but repeats the original metrics:
+
+| Item | GhostLock | Ours |
+|---|---|---|
+| background | `#000000` | `#000000` |
+| cards | `#242424`, 16dp | same |
+| padding | 12dp sides, 12dp between cards | same |
+| hero | min 110dp, 110dp glyph clipped by the corner (`offset −27/−31dp`) | same |
+| hero text | 22sp / 15sp | same |
+| label/value pairs | 18sp Medium / 14sp 68% | same |
+| switches, `›` rows | 56dp height, 16sp / 14sp | same |
+| primary button | 52dp, `#277AF7` | same |
+| log | `#0B1220`, 8dp, mono 12sp/16sp | same |
+| dialog | 28dp card, 22sp title | same |
+
+Screen layout: title `RootMeIqooZ10`, hero status card (`Ready`,
+`KernelSU loaded`, `Shizuku is not running`, …; tap to re-check), the
+`Device / Kernel / boot_id / KernelSU / Boot marker / lpe / Shell` card, the
+switches card (`Show output`, `KSU already loaded`, `Repeat on this boot`), the
+action rows (`More ›`, `Probe ›`, `Binary ›`), and a pinned blue `Run` button at
+the bottom (red `Stop` while running).
+
+The log is a bottom sheet, like GhostLock's `OverlayBottomSheet`: title `Log`,
+copy and close icons, a `#0B1220` panel with monospace text. Launch confirmation
+is a custom dark dialog like "Previous run interrupted".
+
+Screenshots: `app/screenshot-main.png` (Russian on a ru device),
+`app/screenshot-en.png` (English), `app/screenshot-advanced.png`,
+`app/screenshot-log.png`.
+
+### Languages
+
+`res/values/strings.xml` is English, `res/values-ru/strings.xml` is Russian.
+The app follows the system locale; a per-app language can be set in Android
+Settings → Apps → RootMeIqooZ10 → Language (or with
+`cmd locale set-app-locales org.rootme.iqooz10 --locales en`). Technical
+identifiers (`lpe`, `boot_id`, `kernelsu`, command names, log prefixes) are
+intentionally not translated.
+
+## Usage
+
+1. Start Shizuku in **ADB** mode (wired or wireless adb). Shizuku must be
+   restarted after a reboot — the app detects this and shows the red
+   "Shizuku is not running" card (tap the card to re-check).
+2. Open RootMeIqooZ10 → grant permission in the Shizuku dialog.
+3. Status shows: Shizuku uid/API, `boot_id`, `kernelsu` (loaded or not), the
+   `.last-run-boot` marker, size and sha256 of the installed `lpe`.
+4. `Probe` — `lpe probe`, read-only.
+5. `Run` — `lpe run` with confirmation. The binary is extracted from assets
+   automatically if needed; the separate `Binary` row forces reinstall.
+6. `Stop` — `kill -9` via the pid file `/data/local/tmp/lpe/.run.pid`; a 180 s
+   timeout does the same.
+
+### Gates (same as `device-test/02-run.sh`)
+
+| Condition | Behaviour |
+|---|---|
+| `kernelsu` already in `/proc/modules` | refuse until the "KSU already loaded" switch is on (late-load would be a no-op) |
+| `.last-run-boot` == current `boot_id` | refuse until the "Repeat on this boot" switch is on |
+| after start | `boot_id` is written to `.last-run-boot` |
+| 180 s timeout | process is killed, `! timeout` is written to the log |
+
+### Log
+
+- "Show output" on — lines stream into the `Log` sheet in real time (the sheet
+  opens by itself when a run starts);
+- off — the process still runs, the UI is just not updated (faster on slow
+  devices), and the log is still written on completion to
+  `/data/local/tmp/lpe/logs/app-YYYYMMDD-HHMMSS.log`;
+- `Copy` / `Share` in the log sheet hand over the whole accumulated log;
+- in parallel everything goes to logcat under the `RootMeIqooZ10` tag.
+
+## What the app does not do
+
+- it does not contain `ksud` — the exploit still resolves it from the manager
+  app (`base.apk`), filtering out the antimagica stub;
+- it does not auto-start or reboot the phone;
+- it does not work when Shizuku is running as root (uid 0): the LPE is
+  pointless there, and the status card shows the server uid anyway.
+
+---
+
+## По-русски
+
+Лаунчер `lpe` через Shizuku (режим ADB, uid 2000). Интерфейс на английском по
+умолчанию и на русском для русской локали (`res/values` + `res/values-ru`),
+язык можно переопределить для приложения в настройках Android.
+
+- Сборка: `cd app && ./build.sh` → `app/RootMeIqooZ10.apk`.
+- Установка: `adb install -r app/RootMeIqooZ10.apk`.
+- Использование: поднять Shizuku в режиме ADB, открыть приложение, выдать
+  разрешение, дождаться зелёной карточки «Готов», «Проверить» (`lpe probe`),
+  затем на холодной загрузке «Запустить» (`lpe run`).
+- Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
+  загрузке (маркер `.last-run-boot`); оба обходятся переключателями. Таймаут
+  180 с, «Остановить» убивает процесс по pid.
+- Лог — нижний лист, пишется в `/data/local/tmp/lpe/logs/app-*.log` и в logcat
+  с тегом `RootMeIqooZ10`.
