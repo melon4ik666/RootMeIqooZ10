@@ -160,6 +160,11 @@ Expected tail of a successful `run`:
 - On the device (old `g74d1702` kernel): three late-load runs succeeded (module
   live, `ksud 3.3.2`, `exit=0`, no leftover stage files, clean dmesg), plus a
   run with Vector/NeoZygisk/mountify modules enabled.
+- On the device (new `g0f62335d` kernel, OTA `PD2456CF_EX_A_16.1.18.0.W30`):
+  root live-confirmed on a vivo iQOO I2407 (iQOO Z10 5G) — KernelSU manager
+  `v3.3.2 (32767-7)`, `Working [Jailbreak mode]`, kernel
+  `6.1.145-android14-11-g0f62335d867d-ab16017550`, LKM, SELinux Enforcing,
+  Seccomp Filter.
 - Launcher: builds with `app/build.sh`, installs with `pm install -r`, runs the
   exploit end to end through Shizuku; checked in both English and Russian
   locales. v1.4 embeds both profiles and selects by exact `uname -r`;
@@ -177,8 +182,9 @@ Expected tail of a successful `run`:
   on the phone the stock configuration already behaves.
 - Each exploit binary targets one exact kernel build; the launcher picks the
   matching binary by full `uname -r`. Do not reuse a profile on another build.
-  The new OTA kernel profile has been validated from the Image and in QEMU, but
-  has not been run on a live device with that kernel installed yet.
+  The new OTA kernel profile has been validated from the Image, in QEMU, and
+  confirmed on a live device running the new firmware (LKM jailbreak mode);
+  keep a recovery path.
 
 ## Credits
 
@@ -223,8 +229,10 @@ Expected tail of a successful `run`:
   процесс по pid.
 - Адреса в `target-6.1.145-g74d1702.h` и `target-6.1.145-g0f62335d.h` верны
   **только** для соответствующих сборок ядра. Новый профиль проверен по
-  `Image` и в QEMU (probe/leak/write/run), но ещё не запускался на устройстве с
-  установленным новым ядром.
+  `Image` и в QEMU (probe/leak/write/run) и подтверждён на живом vivo iQOO
+  I2407 с новой прошивкой: KernelSU `v3.3.2 (32767-7)`, `Working [Jailbreak
+  mode]`, ядро `6.1.145-android14-11-g0f62335d867d-ab16017550`, LKM, SELinux
+  Enforcing, Seccomp Filter.
 
 Предупреждение: это эксплуатация ядра, возможны паника и потеря данных.
 Только своё устройство и только подходящая версия ядра.
