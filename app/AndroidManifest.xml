@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.rootme.iqooz10"
-    android:versionCode="5"
-    android:versionName="1.4">
+    android:versionCode="6"
+    android:versionName="1.5">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
 
     <!-- Shizuku API permission: granted by the Shizuku app on user request -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- Latest-release check (GitHub Releases API) -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Android 11+ package visibility: we query the Shizuku app state -->
     <queries>

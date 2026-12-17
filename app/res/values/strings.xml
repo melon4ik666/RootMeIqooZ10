@@ -154,4 +154,19 @@
     <string name="manager_selected_installed">%1$s · installed</string>
     <string name="manager_selected_missing">%1$s · not installed</string>
     <string name="glyph_check">✓</string>
+
+    <!-- Update check -->
+    <string name="action_update">Check for updates</string>
+    <string name="action_update_sub">installed v%1$s · tap to check</string>
+    <string name="action_update_available_sub">v%1$s available · tap to open release</string>
+    <string name="update_title">Update available: %1$s</string>
+    <string name="update_sub">Recommended to update — tap for details</string>
+    <string name="update_dialog_title">Update available</string>
+    <string name="update_dialog_body">Version %1$s is available (installed: v%2$s).\n\nIt is recommended to update to get the latest kernels, fixes and manager support.</string>
+    <string name="update_btn_open">Open release</string>
+    <string name="update_btn_later">Later</string>
+    <string name="update_checking">checking for updates…</string>
+    <string name="update_latest">You are on the latest version (v%1$s)</string>
+    <string name="update_check_failed">Update check failed: %1$s</string>
+    <string name="update_open_failed">Cannot open release page: %1$s</string>
 </resources>

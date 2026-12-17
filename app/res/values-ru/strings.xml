@@ -154,4 +154,19 @@
     <string name="manager_selected_installed">%1$s · установлен</string>
     <string name="manager_selected_missing">%1$s · не установлен</string>
     <string name="glyph_check">✓</string>
+
+    <!-- Проверка обновлений -->
+    <string name="action_update">Проверить обновления</string>
+    <string name="action_update_sub">установлена v%1$s · нажмите для проверки</string>
+    <string name="action_update_available_sub">доступна v%1$s · нажмите, чтобы открыть релиз</string>
+    <string name="update_title">Доступно обновление: %1$s</string>
+    <string name="update_sub">Рекомендуется обновить — нажмите для подробностей</string>
+    <string name="update_dialog_title">Доступно обновление</string>
+    <string name="update_dialog_body">Вышла версия %1$s (установлена v%2$s).\n\nРекомендуется обновить приложение, чтобы получить свежие профили ядер, исправления и поддержку менеджеров.</string>
+    <string name="update_btn_open">Открыть релиз</string>
+    <string name="update_btn_later">Позже</string>
+    <string name="update_checking">проверка обновлений…</string>
+    <string name="update_latest">Установлена последняя версия (v%1$s)</string>
+    <string name="update_check_failed">Не удалось проверить обновления: %1$s</string>
+    <string name="update_open_failed">Не удалось открыть страницу релиза: %1$s</string>
 </resources>

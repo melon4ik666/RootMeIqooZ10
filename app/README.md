@@ -1,4 +1,4 @@
-# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.4)
+# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.5)
 
 Runs `lpe` on the phone without a PC: commands are executed by Shizuku
 (uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Two kernel-profile
@@ -11,11 +11,12 @@ locales (Android resources, `res/values` / `res/values-ru`).
 ## What is inside
 
 - `AndroidManifest.xml` — `ShizukuProvider` (authority `org.rootme.iqooz10.shizuku`),
-  permission `moe.shizuku.manager.permission.API_V23`, `minSdk 30`, `targetSdk 36`.
+  permissions `moe.shizuku.manager.permission.API_V23` and `INTERNET` (latest-release
+  check), `minSdk 30`, `targetSdk 36`.
 - `src/org/rootme/iqooz10/MainActivity.java` — all logic: status, gates, launch,
   log streaming, Stop, binary installation.
-- `res/values/strings.xml` — English strings (130 keys);
-  `res/values-ru/strings.xml` — Russian translation (same 130 keys).
+- `res/values/strings.xml` — English strings (143 keys);
+  `res/values-ru/strings.xml` — Russian translation (same 143 keys).
 - `res/mipmap-*` — launcher icon: legacy PNGs per density plus an adaptive icon
   (`mipmap-anydpi-v26/ic_launcher.xml`, white background, chip glyph foreground
   and a monochrome layer for themed icons); `icon.png` is a 512px preview.
@@ -48,8 +49,8 @@ The script verifies that both `assets/lpe-g74d1702` and
 sha256; it fails if either binary is missing or replaced. If an asset is absent
 it may be copied from `../lpe` (old profile) or `../lpe-g0f62335d` (new
 profile; `../lpe-new` is also accepted) and is then verified. The script also compiles `res/` with `aapt2 compile`/`link
---java` so `R.string.*` is generated for `javac`. The APK is version 1.4
-(`versionCode 5`).
+--java` so `R.string.*` is generated for `javac`. The APK is version 1.5
+(`versionCode 6`).
 
 ## Install
 
@@ -85,8 +86,9 @@ Screen layout: title `RootMeIqooZ10`, hero status card (`Ready`,
 `KernelSU loaded`, `Shizuku is not running`, …; tap to re-check), the
 `Device / Kernel / boot_id / KernelSU / Boot marker / lpe / Shell / Root manager`
 card, the switches card (`Show output`, `KSU already loaded`, `Repeat on this
-boot`), the action rows (`Root manager ›`, `More ›`, `Probe ›`, `Binary ›`), and
-a pinned blue `Run` button at the bottom (red `Stop` while running).
+boot`), the action rows (`Root manager ›`, `More ›`, `Probe ›`, `Binary ›`,
+`Check for updates`), and a pinned blue `Run` button at the bottom (red `Stop`
+while running).
 
 The log is a bottom sheet, like GhostLock's `OverlayBottomSheet`: title `Log`,
 copy and close icons, a `#0B1220` panel with monospace text. Launch confirmation
@@ -127,7 +129,13 @@ intentionally not translated.
    The choice is stored in app preferences, and the resolved package is written
    to `/data/local/tmp/su_manager_pkg` before probe/run; the launch
    confirmation shows it too.
-5. `Probe` — `lpe probe`, read-only.
+5. Updates — on start the app checks the latest GitHub release of this
+   repository (HTTPS, `INTERNET`); when a newer version exists it shows an
+   amber banner with a recommendation to update and a one-time dialog with
+   `Open release` / `Later`. `Check for updates` repeats the check on demand
+   and reports `You are on the latest version` or the error. The last
+   seen tag is cached in app preferences.
+6. `Probe` — `lpe probe`, read-only.
 6. `Run` — `lpe run` with confirmation. The binary is extracted from assets
    automatically if needed; the separate `Binary` row forces reinstall.
 7. `Stop` — `kill -9` via the pid file `/data/local/tmp/lpe/.run.pid`; a 180 s
@@ -184,8 +192,12 @@ intentionally not translated.
   sha256 `ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8`),
   оба по 659672 Б. Профиль выбирается точным совпадением полной строки `uname -r`;
   для неподдерживаемого ядра показывается «Неподдерживаемое ядро», а
-  установка/проверка/запуск отказывают с сообщением. Версия APK 1.4
-  (`versionCode 5`).
+  установка/проверка/запуск отказывают с сообщением. Версия APK 1.5
+  (`versionCode 6`).
+- Проверка обновлений: при старте приложение запрашивает последний релиз
+  GitHub; если доступна более новая версия, показывается жёлтый баннер с
+  рекомендацией обновить и однократное окно «Открыть релиз» / «Позже».
+  Пункт «Проверить обновления» повторяет проверку вручную.
 - Менеджер рута: строка «Менеджер рута» в карточке и действий. «Авто» берёт
   первый установленный из списка (KernelSU, KernelSU Next, FinaSU, SukiSU Ultra,
   SukiSU Ultra legacy, ReSukiSU, KowSU / SuperManager, KernelSU debug); можно

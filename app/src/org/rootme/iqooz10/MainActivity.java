@@ -16,6 +16,7 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.os.Handler;
@@ -44,6 +45,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Collections;
 import java.util.Date;
@@ -54,6 +57,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.json.JSONObject;
 
 import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuRemoteProcess;
@@ -79,6 +84,10 @@ public class MainActivity extends Activity {
     private static final String PIDF = DIR + "/.run.pid";
     private static final String LOGDIR = DIR + "/logs";
     private static final String PKG_FILE = "/data/local/tmp/su_manager_pkg";
+    private static final String UPDATE_API =
+            "https://api.github.com/repos/melon4ik666/RootMeIqooZ10/releases/latest";
+    private static final String UPDATE_URL =
+            "https://github.com/melon4ik666/RootMeIqooZ10/releases/latest";
 
     /**
      * KernelSU-family managers, in auto-detect order.  GhostLock only probes
@@ -192,6 +201,15 @@ public class MainActivity extends Activity {
     private TextView logText;
     private ScrollView logScroll;
 
+    private LinearLayout updateCard;
+    private TextView updateTitle;
+    private TextView updateSub;
+    private View rowUpdate;
+    private Dialog updateDialog;
+    private volatile boolean updateChecking;
+    private volatile String updateTag = "";
+    private volatile String updateUrl = UPDATE_URL;
+
     private SharedPreferences prefs;
 
     private volatile boolean busy;
@@ -258,6 +276,11 @@ public class MainActivity extends Activity {
 
         appendLog(getString(R.string.log_app_start));
         refreshStatus();
+
+        String cachedTag = prefs.getString("update_tag", "");
+        if (!cachedTag.isEmpty() && isNewerVersion(cachedTag, currentVersionName()))
+            showUpdateBanner(cachedTag, prefs.getString("update_url", UPDATE_URL));
+        requestUpdateCheck(false);
     }
 
     @Override
@@ -275,6 +298,10 @@ public class MainActivity extends Activity {
         if (logDialog != null) {
             logDialog.dismiss();
             logDialog = null;
+        }
+        if (updateDialog != null) {
+            updateDialog.dismiss();
+            updateDialog = null;
         }
         super.onDestroy();
     }
@@ -367,6 +394,29 @@ public class MainActivity extends Activity {
         setHero(C_CARD, C_MUTED, getString(R.string.hero_checking_title),
                 getString(R.string.hero_checking_sub));
 
+        // Update notification card: hidden until a newer GitHub release is found.
+        updateCard = new LinearLayout(this);
+        updateCard.setOrientation(LinearLayout.VERTICAL);
+        updateCard.setBackground(bg(C_AMBER_BG, 16));
+        updateCard.setPadding(dp(16), dp(12), dp(16), dp(12));
+        updateCard.setClickable(true);
+        updateCard.setOnClickListener(v -> showUpdateDialog());
+        updateTitle = new TextView(this);
+        updateTitle.setTextColor(C_AMBER);
+        updateTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        updateTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        updateSub = new TextView(this);
+        updateSub.setTextColor(C_TEXT);
+        updateSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        updateSub.setAlpha(0.85f);
+        updateCard.addView(updateTitle);
+        LinearLayout.LayoutParams usLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        usLp.topMargin = dp(2);
+        updateCard.addView(updateSub, usLp);
+        updateCard.setVisibility(View.GONE);
+        content.addView(updateCard, block());
+
         LinearLayout info = card(content);
         vModel = infoRow(info, getString(R.string.label_device));
         vKernel = infoRow(info, getString(R.string.label_kernel));
@@ -398,6 +448,12 @@ public class MainActivity extends Activity {
                 v -> confirmAndStart(true));
         rowInstall = actionRow(actions, getString(R.string.action_install), getString(R.string.action_install_sub),
                 v -> installBinary(true));
+        rowUpdate = actionRow(actions, getString(R.string.action_update),
+                getString(R.string.action_update_sub, currentVersionName()),
+                v -> {
+                    if (!updateTag.isEmpty()) showUpdateDialog();
+                    else requestUpdateCheck(true);
+                });
 
         btnPrimary = new Button(this);
         btnPrimary.setText(getString(R.string.btn_run));
@@ -1070,6 +1126,201 @@ public class MainActivity extends Activity {
                 ? R.string.manager_selected_installed
                 : R.string.manager_selected_missing, mgr));
         if (rowManager != null) setRowSub(rowManager, managerSummary());
+    }
+
+    // ------------------------------------------------------ updates ---
+
+    private String currentVersionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null || v.isEmpty() ? "?" : v;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private static int[] versionParts(String s) {
+        int[] out = new int[4];
+        if (s == null) return out;
+        int idx = s.startsWith("v") || s.startsWith("V") ? 1 : 0;
+        int val = 0, part = 0;
+        boolean in = false;
+        for (; idx < s.length() && part < out.length; idx++) {
+            char c = s.charAt(idx);
+            if (c >= '0' && c <= '9') {
+                val = val * 10 + (c - '0');
+                in = true;
+            } else if (in) {
+                out[part++] = val;
+                val = 0;
+                in = false;
+            }
+        }
+        if (in && part < out.length) out[part] = val;
+        return out;
+    }
+
+    private static boolean isNewerVersion(String remote, String current) {
+        int[] r = versionParts(remote);
+        int[] c = versionParts(current);
+        for (int i = 0; i < r.length; i++) {
+            if (r[i] != c[i]) return r[i] > c[i];
+        }
+        return false;
+    }
+
+    private void showUpdateBanner(String tag, String url) {
+        updateTag = tag == null ? "" : tag.trim();
+        updateUrl = url == null || url.isEmpty() ? UPDATE_URL : url;
+        if (updateTag.isEmpty()) return;
+        if (updateCard != null) {
+            updateTitle.setText(getString(R.string.update_title, updateTag));
+            updateSub.setText(getString(R.string.update_sub));
+            updateCard.setVisibility(View.VISIBLE);
+        }
+        refreshUpdateRowSub();
+    }
+
+    private void hideUpdateBanner() {
+        updateTag = "";
+        updateUrl = UPDATE_URL;
+        if (updateCard != null) updateCard.setVisibility(View.GONE);
+        refreshUpdateRowSub();
+    }
+
+    private void refreshUpdateRowSub() {
+        if (rowUpdate == null) return;
+        if (!updateTag.isEmpty()) {
+            setRowSub(rowUpdate, getString(R.string.action_update_available_sub, updateTag));
+        } else {
+            setRowSub(rowUpdate, getString(R.string.action_update_sub, currentVersionName()));
+        }
+    }
+
+    private void requestUpdateCheck(final boolean manual) {
+        if (updateChecking) return;
+        updateChecking = true;
+        if (manual) ui.post(() -> {
+            if (rowUpdate != null) setRowSub(rowUpdate, getString(R.string.update_checking));
+        });
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL u = new URL(UPDATE_API);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "RootMeIqooZ10/" + currentVersionName());
+                int code = conn.getResponseCode();
+                if (code != HttpURLConnection.HTTP_OK)
+                    throw new IOException("HTTP " + code);
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] b = new byte[4096];
+                    int n;
+                    while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+                }
+                JSONObject o = new JSONObject(buf.toString("UTF-8"));
+                final String tag = o.optString("tag_name", "").trim();
+                final String url = o.optString("html_url", UPDATE_URL).trim();
+                if (tag.isEmpty()) throw new IOException("empty tag_name");
+                if (isNewerVersion(tag, currentVersionName())) {
+                    final String finalUrl = url.isEmpty() ? UPDATE_URL : url;
+                    prefs.edit().putString("update_tag", tag)
+                            .putString("update_url", finalUrl).apply();
+                    ui.post(() -> {
+                        showUpdateBanner(tag, finalUrl);
+                        if (!tag.equals(prefs.getString("update_notified", ""))) {
+                            prefs.edit().putString("update_notified", tag).apply();
+                            showUpdateDialog();
+                        }
+                    });
+                } else {
+                    prefs.edit().remove("update_tag").remove("update_url").apply();
+                    ui.post(() -> {
+                        hideUpdateBanner();
+                        if (manual) toast(getString(R.string.update_latest, currentVersionName()));
+                    });
+                }
+            } catch (Throwable t) {
+                if (manual) ui.post(() -> toast(getString(R.string.update_check_failed,
+                        String.valueOf(t.getMessage()))));
+            } finally {
+                updateChecking = false;
+                if (conn != null) conn.disconnect();
+                ui.post(this::refreshUpdateRowSub);
+            }
+        }, "update-check").start();
+    }
+
+    private void showUpdateDialog() {
+        if (updateTag.isEmpty()) return;
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        final String url = updateUrl;
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(24), dp(22), dp(24), dp(16));
+
+        TextView t = new TextView(this);
+        t.setText(getString(R.string.update_dialog_title));
+        t.setTextColor(C_AMBER);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+
+        TextView body = new TextView(this);
+        body.setText(getString(R.string.update_dialog_body, updateTag, currentVersionName()));
+        body.setTextColor(C_VALUE);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        body.setLineSpacing(dp(3), 1f);
+        body.setPadding(0, dp(12), 0, dp(20));
+        box.addView(body);
+
+        Button open = new Button(this);
+        open.setText(getString(R.string.update_btn_open));
+        open.setAllCaps(false);
+        open.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        open.setTextColor(Color.WHITE);
+        open.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        open.setBackground(bg(C_BLUE, 14));
+        box.addView(open, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        open.setOnClickListener(v -> {
+            d.dismiss();
+            openUpdatePage(url);
+        });
+
+        TextView later = new TextView(this);
+        later.setText(getString(R.string.update_btn_later));
+        later.setTextColor(C_MUTED);
+        later.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        later.setGravity(Gravity.CENTER);
+        later.setPadding(0, dp(14), 0, dp(6));
+        box.addView(later);
+        later.setOnClickListener(v -> d.dismiss());
+
+        updateDialog = d;
+        d.setOnDismissListener(x -> updateDialog = null);
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
+    }
+
+    private void openUpdatePage(String url) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(url == null || url.isEmpty() ? UPDATE_URL : url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            toast(getString(R.string.update_open_failed, String.valueOf(t.getMessage())));
+        }
     }
 
     // --------------------------------------------------- root manager ---

@@ -35,7 +35,7 @@ arm64 · 4 KiB pages · SELinux enforcing · entered as u:r:shell:s0 (uid 2000)
 | `target-report.md` | how every address, offset and size of the old profile was derived |
 | `target-report-6.1.145-g0f62335d.md` | derivation/evidence for the new OTA kernel profile |
 | `device-test/` | scripts used on the phone (`01-check`, `02-run`, `03-run-from-host`, `04-cleanup`) |
-| `app/` | RootMeIqooZ10 APK: sources, `build.sh`, bilingual resources (English default + Russian), both embedded `lpe` profiles, screenshots |
+| `app/` | RootMeIqooZ10 APK: sources, `build.sh`, bilingual resources (English default + Russian), both embedded `lpe` profiles, latest-release update notification, screenshots |
 | `app/REVIEW.md` | code review notes for the launcher |
 | `app/ref/ghostlock-notes.md` | UI reference notes (GhostLock / Miuix metrics) |
 
@@ -170,7 +170,10 @@ Expected tail of a successful `run`:
   locales. v1.4 embeds both profiles and selects by exact `uname -r`;
   manager selection now replaces a stale `/data/local/tmp/su_manager_pkg`
   instead of silently failing when it is root-owned (verified on device with
-  FinaSU `me.yuki.fina`, `ksud 2.0.6`).
+  FinaSU `me.yuki.fina`, `ksud 2.0.6`). v1.5 adds a GitHub latest-release
+  check on start: an amber banner recommends updating and a dialog offers
+  `Open release` / `Later` (once per tag); `Check for updates` re-checks on
+  demand.
 
 ## Notes and limits
 
