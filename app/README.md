@@ -1,4 +1,4 @@
-# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.3)
+# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.4)
 
 Runs `lpe` on the phone without a PC: commands are executed by Shizuku
 (uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Two kernel-profile
@@ -48,8 +48,8 @@ The script verifies that both `assets/lpe-g74d1702` and
 sha256; it fails if either binary is missing or replaced. If an asset is absent
 it may be copied from `../lpe` (old profile) or `../lpe-g0f62335d` (new
 profile; `../lpe-new` is also accepted) and is then verified. The script also compiles `res/` with `aapt2 compile`/`link
---java` so `R.string.*` is generated for `javac`. The APK is version 1.3
-(`versionCode 4`).
+--java` so `R.string.*` is generated for `javac`. The APK is version 1.4
+(`versionCode 5`).
 
 ## Install
 
@@ -184,8 +184,8 @@ intentionally not translated.
   sha256 `ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8`),
   оба по 659672 Б. Профиль выбирается точным совпадением полной строки `uname -r`;
   для неподдерживаемого ядра показывается «Неподдерживаемое ядро», а
-  установка/проверка/запуск отказывают с сообщением. Версия APK 1.3
-  (`versionCode 4`).
+  установка/проверка/запуск отказывают с сообщением. Версия APK 1.4
+  (`versionCode 5`).
 - Менеджер рута: строка «Менеджер рута» в карточке и действий. «Авто» берёт
   первый установленный из списка (KernelSU, KernelSU Next, FinaSU, SukiSU Ultra,
   SukiSU Ultra legacy, ReSukiSU, KowSU / SuperManager, KernelSU debug); можно

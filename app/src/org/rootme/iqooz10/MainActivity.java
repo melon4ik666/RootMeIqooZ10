@@ -1129,14 +1129,25 @@ public class MainActivity extends Activity {
             exec("rm -f " + PKG_FILE, 15);
             return;
         }
-        exec("printf '%s\\n' " + shellQuote(pkg) + " > " + PKG_FILE, 15);
+        // Shizuku runs as the shell user.  If an earlier run left
+        // su_manager_pkg owned by root (0644), a plain redirect fails with
+        // EACCES and the exploit silently keeps reading the old manager.
+        // Replace the file instead of truncating it in place, then verify.
+        String got = exec("printf '%s\\n' " + shellQuote(pkg) + " > " + PKG_FILE + ".tmp"
+                + " && rm -f " + PKG_FILE
+                + " && mv -f " + PKG_FILE + ".tmp " + PKG_FILE
+                + " && cat " + PKG_FILE, 15).trim();
+        if (!pkg.equals(got)) {
+            throw new IOException("cannot write " + PKG_FILE + ": " + got);
+        }
     }
 
     private void writeManagerFileAsync(final String pkg) {
         new Thread(() -> {
             try {
                 syncManagerFile(pkg);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                appendLog("manager pkg sync failed: " + t.getMessage());
             }
         }, "mgr-file").start();
     }

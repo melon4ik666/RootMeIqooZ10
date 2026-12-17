@@ -162,7 +162,10 @@ Expected tail of a successful `run`:
   run with Vector/NeoZygisk/mountify modules enabled.
 - Launcher: builds with `app/build.sh`, installs with `pm install -r`, runs the
   exploit end to end through Shizuku; checked in both English and Russian
-  locales. v1.3 embeds both profiles and selects by exact `uname -r`.
+  locales. v1.4 embeds both profiles and selects by exact `uname -r`;
+  manager selection now replaces a stale `/data/local/tmp/su_manager_pkg`
+  instead of silently failing when it is root-owned (verified on device with
+  FinaSU `me.yuki.fina`, `ksud 2.0.6`).
 
 ## Notes and limits
 
