@@ -1,9 +1,10 @@
-# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.5)
+# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.6)
 
 Runs `lpe` on the phone without a PC: commands are executed by Shizuku
-(uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Two kernel-profile
-binaries are embedded in the APK and the launcher selects the matching one by an
-exact full-string comparison with `uname -r`, extracting it automatically.
+(uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Three
+kernel-profile binaries are embedded in the APK and the launcher selects the
+matching one by an exact full-string comparison with `uname -r`, extracting it
+automatically.
 
 The UI is bilingual: **English is the default**, Russian is used on Russian
 locales (Android resources, `res/values` / `res/values-ru`).
@@ -28,7 +29,11 @@ locales (Android resources, `res/values` / `res/values-ru`).
   `6.1.145-android14-11-g0f62335d867d-ab16017550` (profile tag `g0f62335d`),
   `659672` B, sha256
   `ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8`.
-- No generic `assets/lpe` is shipped; the two profile assets are the only
+- `assets/lpe-g74f250df` — exploit for kernel release
+  `6.6.127-android15-8-g74f250df7ca1-abogki587457014-4k` (iQOO Z10 Turbo Pro
+  PD2453; profile tag `g74f250df`), `652312` B, sha256
+  `55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56`.
+- No generic `assets/lpe` is shipped; the three profile assets are the only
   binaries in the APK.
 - `libs/*.jar` — Shizuku API **13.1.0** (`api`, `provider`, `aidl`, `shared`):
   in 13.1.1+ `Shizuku.newProcess` became `private`, and 13.1.0 is the last
@@ -44,13 +49,14 @@ cd app
 ./build.sh          # → app/RootMeIqooZ10.apk
 ```
 
-The script verifies that both `assets/lpe-g74d1702` and
-`assets/lpe-g0f62335d` exist and match their expected size (`659672` B) and
-sha256; it fails if either binary is missing or replaced. If an asset is absent
-it may be copied from `../lpe` (old profile) or `../lpe-g0f62335d` (new
-profile; `../lpe-new` is also accepted) and is then verified. The script also compiles `res/` with `aapt2 compile`/`link
---java` so `R.string.*` is generated for `javac`. The APK is version 1.5
-(`versionCode 6`).
+The script verifies that `assets/lpe-g74d1702`, `assets/lpe-g0f62335d` and
+`assets/lpe-g74f250df` exist and match their expected sizes and sha256; it
+fails if any binary is missing or replaced. If an asset is absent it may be
+copied from `../lpe` (old profile), `../lpe-g0f62335d` (iQOO Z10 5G OTA;
+`../lpe-new` is also accepted) or `../lpe-g74f250df` (iQOO Z10 Turbo Pro 6.6;
+`../lpe-pd2453` is also accepted) and is then verified. The script also
+compiles `res/` with `aapt2 compile`/`link --java` so `R.string.*` is generated
+for `javac`. The APK is version 1.6 (`versionCode 7`).
 
 ## Install
 
@@ -116,9 +122,10 @@ intentionally not translated.
 3. Status shows: Shizuku uid/API, `boot_id`, `kernelsu` (loaded or not), the
    `.last-run-boot` marker, size and sha256 of the installed `lpe` with the
    selected profile tag, and the selected root manager with its installed
-   state. The kernel release is matched exactly against the two profiles above;
-   an unsupported kernel shows a red "Unsupported kernel" card, marks the `lpe`
-   row as unsupported, and refuses install/probe/run with a localized message.
+   state. The kernel release is matched exactly against the three profiles
+   above; an unsupported kernel shows a red "Unsupported kernel" card, marks
+   the `lpe` row as unsupported, and refuses install/probe/run with a localized
+   message.
 4. `Root manager` — choose the manager whose APK provides `ksud` for
    `late-load`. `Auto` picks the first installed manager from the list:
    KernelSU (`me.weishu.kernelsu`), KernelSU Next (`com.rifsxd.ksunext`),
@@ -162,9 +169,11 @@ intentionally not translated.
 
 ## What the app does not do
 
-- it does not contain `ksud` — the exploit still resolves it from the selected
-  manager app's `base.apk` (`/data/local/tmp/su_manager_pkg`, default KernelSU),
-  filtering out the antimagica stub;
+- it does not contain `ksud` — the exploit uses `/data/adb/ksud` when present,
+  otherwise resolves it from the selected manager app's `base.apk`
+  (`/data/local/tmp/su_manager_pkg`, default KernelSU), filtering out the
+  antimagica stub; on a live PD2453 run without a manager APK the standard
+  `/data/adb/ksud` path worked;
 - it does not auto-start or reboot the phone;
 - it does not work when Shizuku is running as root (uid 0): the LPE is
   pointless there, and the status card shows the server uid anyway.
@@ -185,15 +194,20 @@ intentionally not translated.
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); оба обходятся переключателями. Таймаут
   180 с, «Остановить» убивает процесс по pid.
-- Профили ядра: в APK встроены два бинарника `lpe` —
+- Профили ядра: в APK встроены три бинарника `lpe` —
   `assets/lpe-g74d1702` (ядро `6.1.145-android14-11-g74d1702dab4d-ab14669069`,
-  sha256 `128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c`) и
-  `assets/lpe-g0f62335d` (ядро `6.1.145-android14-11-g0f62335d867d-ab16017550`,
-  sha256 `ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8`),
-  оба по 659672 Б. Профиль выбирается точным совпадением полной строки `uname -r`;
+  sha256 `128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c`,
+  659672 Б), `assets/lpe-g0f62335d` (ядро
+  `6.1.145-android14-11-g0f62335d867d-ab16017550`, sha256
+  `ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8`,
+  659672 Б) и `assets/lpe-g74f250df` (ядро
+  `6.6.127-android15-8-g74f250df7ca1-abogki587457014-4k` для iQOO Z10 Turbo
+  Pro PD2453, sha256
+  `55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56`,
+  652312 Б). Профиль выбирается точным совпадением полной строки `uname -r`;
   для неподдерживаемого ядра показывается «Неподдерживаемое ядро», а
-  установка/проверка/запуск отказывают с сообщением. Версия APK 1.5
-  (`versionCode 6`).
+  установка/проверка/запуск отказывают с сообщением. Версия APK 1.6
+  (`versionCode 7`).
 - Проверка обновлений: при старте приложение запрашивает последний релиз
   GitHub; если доступна более новая версия, показывается жёлтый баннер с
   рекомендацией обновить и однократное окно «Открыть релиз» / «Позже».

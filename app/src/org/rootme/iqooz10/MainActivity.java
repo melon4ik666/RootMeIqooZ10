@@ -139,6 +139,12 @@ public class MainActivity extends Activity {
                     "ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8",
                     659672L,
                     "g0f62335d"),
+            new Profile(
+                    "6.6.127-android15-8-g74f250df7ca1-abogki587457014-4k",
+                    "lpe-g74f250df",
+                    "55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56",
+                    652312L,
+                    "g74f250df"),
     };
 
     private static Profile findProfile(String release) {

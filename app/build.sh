@@ -8,7 +8,8 @@
 #   JDK 17           /usr/lib/jvm/java-17-openjdk-arm64
 #
 # Shizuku API jars live in app/libs (see app/libs/REPORT.md), the exploit
-# binaries are embedded from app/assets/lpe-g74d1702 and lpe-g0f62335d.
+# binaries are embedded from app/assets/lpe-g74d1702, lpe-g0f62335d and
+# lpe-g74f250df.
 set -euo pipefail
 
 SDK=${SDK:-/root/android-sdk}
@@ -29,7 +30,7 @@ die() { echo "build: $*" >&2; exit 1; }
 [ -x "$BT/d8" ] || die "d8 not found: $BT/d8"
 [ -x "$JDK/bin/javac" ] || die "javac not found: $JDK/bin/javac"
 
-# --- assets: embed both kernel-profile exploit binaries -------------------
+# --- assets: embed all kernel-profile exploit binaries --------------------
 mkdir -p "$DIR/assets" "$DIR/libs"
 
 check_asset() {
@@ -62,6 +63,10 @@ check_asset lpe-g0f62335d \
   ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8 \
   659672 \
   ../lpe-g0f62335d ../lpe-new
+check_asset lpe-g74f250df \
+  55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56 \
+  652312 \
+  ../lpe-g74f250df ../lpe-pd2453
 
 # --- shizuku jars ---------------------------------------------------------
 shopt -s nullglob
