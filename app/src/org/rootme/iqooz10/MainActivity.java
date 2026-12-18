@@ -18,6 +18,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,23 +42,34 @@ import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import rikka.shizuku.Shizuku;
@@ -93,17 +105,82 @@ public class MainActivity extends Activity {
      * KernelSU-family managers, in auto-detect order.  GhostLock only probes
      * its four packages; we keep those and add the other popular forks.
      * The exploit reads the chosen package from PKG_FILE.
+     *
+     * repo is the GitHub repository that publishes the manager APK;
+     * assetMust / assetNot / tagPrefix narrow the APK asset down to a build
+     * whose package is pkg.  An empty repo means automatic download is not
+     * available and page is opened in the browser instead.
      */
-    private static final String[][] MANAGERS = {
-            {"KernelSU", "me.weishu.kernelsu"},
-            {"KernelSU Next", "com.rifsxd.ksunext"},
-            {"FinaSU", "me.yuki.fina"},
-            {"SukiSU Ultra", "com.sukisu.nova"},
-            {"SukiSU Ultra (legacy)", "com.sukisu.ultra"},
-            {"ReSukiSU", "com.resukisu.resukisu"},
-            {"KowSU / SuperManager", "com.kowx712.supermanager"},
-            {"KernelSU (debug)", "me.weishu.kernelsu.pr"},
+    private static final class ManagerInfo {
+        final String label;
+        final String pkg;
+        final String repo;
+        final String assetMust;
+        final String assetNot;
+        final String tagPrefix;
+        final String page;
+
+        ManagerInfo(String label, String pkg, String repo, String assetMust,
+                    String assetNot, String tagPrefix, String page) {
+            this.label = label;
+            this.pkg = pkg;
+            this.repo = repo;
+            this.assetMust = assetMust;
+            this.assetNot = assetNot;
+            this.tagPrefix = tagPrefix;
+            this.page = page;
+        }
+    }
+
+    private static final ManagerInfo[] MANAGERS = {
+            new ManagerInfo("KernelSU", "me.weishu.kernelsu",
+                    "tiann/KernelSU", "", "", "",
+                    "https://github.com/tiann/KernelSU/releases"),
+            new ManagerInfo("KernelSU Next", "com.rifsxd.ksunext",
+                    "KernelSU-Next/KernelSU-Next", "", "spoofed", "",
+                    "https://github.com/KernelSU-Next/KernelSU-Next/releases"),
+            new ManagerInfo("FinaSU", "me.yuki.fina",
+                    "LyraVoid/FinaSU", "", "", "",
+                    "https://github.com/LyraVoid/FinaSU/releases"),
+            new ManagerInfo("SukiSU Ultra", "com.sukisu.nova",
+                    "SukiSU-Nova/SukiSU-Nova", "nova", "", "",
+                    "https://github.com/SukiSU-Nova/SukiSU-Nova/releases"),
+            new ManagerInfo("SukiSU Ultra (legacy)", "com.sukisu.ultra",
+                    "", "", "", "",
+                    "https://github.com/SukiSU-Nova/SukiSU-Nova/releases"),
+            new ManagerInfo("ReSukiSU", "com.resukisu.resukisu",
+                    "Baka-SU/BakaSU", "", "", "",
+                    "https://github.com/Baka-SU/BakaSU/releases"),
+            new ManagerInfo("KowSU / SuperManager", "com.kowx712.supermanager",
+                    "", "", "", "",
+                    "https://t.me/kowsu_build"),
+            new ManagerInfo("KernelSU (debug)", "me.weishu.kernelsu.pr",
+                    "", "", "", "",
+                    "https://github.com/tiann/KernelSU/releases"),
     };
+
+    private static ManagerInfo managerByPkg(String pkg) {
+        for (ManagerInfo m : MANAGERS) {
+            if (m.pkg.equals(pkg)) return m;
+        }
+        return null;
+    }
+
+    /**
+     * Installed state for the UI.  stManagers comes from the Shizuku preflight
+     * and is empty while Shizuku is down; the PackageManager check still works
+     * because every listed manager is declared in the manifest {@code queries}.
+     */
+    private boolean managerInstalled(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (stManagers.contains(pkg)) return true;
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     /** One kernel profile: exact uname -r release, asset, expected sha256 and tag. */
     private static final class Profile {
@@ -216,6 +293,12 @@ public class MainActivity extends Activity {
     private volatile String updateTag = "";
     private volatile String updateUrl = UPDATE_URL;
 
+    private volatile boolean managerInstalling;
+    private volatile boolean managerInstallCancelled;
+    private volatile String pendingManagerInstall = "";
+    private Dialog installDialog;
+    private TextView installStatus;
+
     private SharedPreferences prefs;
 
     private volatile boolean busy;
@@ -293,6 +376,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        continuePendingManagerInstall();
     }
 
     @Override
@@ -308,6 +392,11 @@ public class MainActivity extends Activity {
         if (updateDialog != null) {
             updateDialog.dismiss();
             updateDialog = null;
+        }
+        if (installDialog != null) {
+            managerInstallCancelled = true;
+            installDialog.dismiss();
+            installDialog = null;
         }
         super.onDestroy();
     }
@@ -976,9 +1065,9 @@ public class MainActivity extends Activity {
 
     private Map<String, String> preflight() throws Exception {
         StringBuilder pkgs = new StringBuilder();
-        for (String[] mg : MANAGERS) {
+        for (ManagerInfo mg : MANAGERS) {
             if (pkgs.length() > 0) pkgs.append(' ');
-            pkgs.append(mg[1]);
+            pkgs.append(mg.pkg);
         }
         String script =
                 "bi=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\n" +
@@ -1128,7 +1217,7 @@ public class MainActivity extends Activity {
         else vShell.setText(getString(R.string.value_shell, stUid,
                 stCtx.isEmpty() ? "?" : stCtx));
         String mgr = resolvedManager();
-        vManager.setText(getString(stManagers.contains(mgr)
+        vManager.setText(getString(managerInstalled(mgr)
                 ? R.string.manager_selected_installed
                 : R.string.manager_selected_missing, mgr));
         if (rowManager != null) setRowSub(rowManager, managerSummary());
@@ -1336,9 +1425,8 @@ public class MainActivity extends Activity {
     }
 
     private String autoManager() {
-        Set<String> inst = stManagers;
-        for (String[] m : MANAGERS) {
-            if (inst.contains(m[1])) return m[1];
+        for (ManagerInfo m : MANAGERS) {
+            if (managerInstalled(m.pkg)) return m.pkg;
         }
         return "";
     }
@@ -1351,8 +1439,8 @@ public class MainActivity extends Activity {
     }
 
     private static String managerLabel(String pkg) {
-        for (String[] m : MANAGERS) {
-            if (m[1].equals(pkg)) return m[0];
+        for (ManagerInfo m : MANAGERS) {
+            if (m.pkg.equals(pkg)) return m.label;
         }
         return pkg;
     }
@@ -1364,7 +1452,7 @@ public class MainActivity extends Activity {
             if (auto.isEmpty()) return getString(R.string.manager_auto_none);
             return getString(R.string.manager_auto_detected, managerLabel(auto));
         }
-        return getString(stManagers.contains(sel)
+        return getString(managerInstalled(sel)
                 ? R.string.manager_selected_installed
                 : R.string.manager_selected_missing, managerLabel(sel));
     }
@@ -1413,7 +1501,7 @@ public class MainActivity extends Activity {
         prefs.edit().putString("manager", pkg).apply();
         if (vManager != null) {
             String p = resolvedManager();
-            vManager.setText(getString(stManagers.contains(p)
+            vManager.setText(getString(managerInstalled(p)
                     ? R.string.manager_selected_installed
                     : R.string.manager_selected_missing, p));
         }
@@ -1455,11 +1543,11 @@ public class MainActivity extends Activity {
 
         addManagerOption(list, d, getString(R.string.manager_auto),
                 getString(R.string.manager_auto_sub), "", current.isEmpty());
-        for (String[] m : MANAGERS) {
-            boolean inst = stManagers.contains(m[1]);
+        for (ManagerInfo m : MANAGERS) {
+            boolean inst = managerInstalled(m.pkg);
             String s = getString(inst ? R.string.manager_selected_installed
-                    : R.string.manager_selected_missing, m[1]);
-            addManagerOption(list, d, m[0], s, m[1], m[1].equals(current));
+                    : R.string.manager_selected_missing, m.pkg);
+            addManagerOption(list, d, m.label, s, m.pkg, m.pkg.equals(current));
         }
         addManagerOption(list, d, getString(R.string.manager_custom),
                 getString(R.string.manager_custom_sub), "__custom__", false);
@@ -1521,6 +1609,13 @@ public class MainActivity extends Activity {
             d.dismiss();
             if ("__custom__".equals(pkg)) {
                 showCustomManagerDialog();
+                return;
+            }
+            ManagerInfo mgr = managerByPkg(pkg);
+            if (mgr != null && !managerInstalled(pkg)) {
+                // Listed manager is not installed: offer to install its APK
+                // instead of silently selecting something that cannot provide ksud.
+                showManagerInstallDialog(mgr);
                 return;
             }
             saveManager(pkg);
@@ -1596,6 +1691,512 @@ public class MainActivity extends Activity {
         d.setContentView(box);
         d.show();
         styleDialog(d, Gravity.CENTER);
+    }
+
+    // ------------------------------------------------- manager install ---
+
+    private void showManagerInstallDialog(final ManagerInfo mgr) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(24), dp(22), dp(24), dp(12));
+
+        TextView title = new TextView(this);
+        title.setText(getString(R.string.manager_install_title));
+        title.setTextColor(C_TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        final boolean autoDownload = !mgr.repo.isEmpty();
+        TextView body = new TextView(this);
+        body.setText(getString(autoDownload ? R.string.manager_install_body
+                : R.string.manager_install_body_page, mgr.label, mgr.pkg));
+        body.setTextColor(C_VALUE);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        body.setLineSpacing(dp(3), 1f);
+        body.setPadding(0, dp(12), 0, dp(20));
+        box.addView(body);
+
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        Button install = new Button(this);
+        install.setText(getString(autoDownload ? R.string.manager_install_btn_install
+                : R.string.manager_install_btn_open_page));
+        install.setAllCaps(false);
+        install.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        install.setTextColor(Color.WHITE);
+        install.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        install.setBackground(bg(C_BLUE, 14));
+        box.addView(install, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        TextView select = new TextView(this);
+        select.setText(getString(R.string.manager_install_btn_select));
+        select.setTextColor(C_TEXT);
+        select.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        select.setGravity(Gravity.CENTER);
+        select.setPadding(0, dp(14), 0, dp(4));
+        box.addView(select);
+
+        TextView cancel = new TextView(this);
+        cancel.setText(getString(R.string.btn_cancel));
+        cancel.setTextColor(C_MUTED);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(10), 0, dp(6));
+        box.addView(cancel);
+
+        install.setOnClickListener(v -> {
+            d.dismiss();
+            saveManager(mgr.pkg);
+            startManagerInstall(mgr);
+        });
+        select.setOnClickListener(v -> {
+            d.dismiss();
+            saveManager(mgr.pkg);
+        });
+        cancel.setOnClickListener(v -> d.dismiss());
+
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
+    }
+
+    private boolean canInstallPackages() {
+        try {
+            return getPackageManager().canRequestPackageInstalls();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private void continuePendingManagerInstall() {
+        String pending = pendingManagerInstall;
+        if (pending == null || pending.isEmpty() || managerInstalling) return;
+        ManagerInfo mgr = managerByPkg(pending);
+        pendingManagerInstall = "";
+        if (mgr != null && canInstallPackages()) startManagerInstall(mgr);
+    }
+
+    private void openUnknownSourcesSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Throwable t2) {
+                toast(getString(R.string.manager_install_failed, String.valueOf(t2.getMessage())));
+            }
+        }
+    }
+
+    private void startManagerInstall(final ManagerInfo mgr) {
+        if (mgr == null) return;
+        if (managerInstalling) {
+            toast(getString(R.string.manager_install_busy));
+            return;
+        }
+        if (mgr.repo.isEmpty()) {
+            appendLog(getString(R.string.manager_install_no_source));
+            toast(getString(R.string.manager_install_no_source));
+            openUpdatePage(mgr.page);
+            return;
+        }
+        if (!canInstallPackages()) {
+            pendingManagerInstall = mgr.pkg;
+            toast(getString(R.string.manager_install_unknown_sources));
+            openUnknownSourcesSettings();
+            return;
+        }
+        managerInstalling = true;
+        managerInstallCancelled = false;
+        appendLog(getString(R.string.manager_install_log_start, mgr.label, mgr.pkg));
+        showInstallProgress();
+        installStatus.setText(getString(R.string.manager_install_lookup));
+        new Thread(() -> {
+            try {
+                ReleaseAsset rel = resolveManagerRelease(mgr);
+                if (rel == null) {
+                    appendLog(getString(R.string.manager_install_no_asset));
+                    ui.post(() -> {
+                        toast(getString(R.string.manager_install_no_asset));
+                        if (installDialog != null) installDialog.dismiss();
+                        openUpdatePage(mgr.page);
+                    });
+                    return;
+                }
+                appendLog(getString(R.string.manager_install_log_release, rel.tag, rel.asset));
+                if (managerInstallCancelled)
+                    throw new IOException(getString(R.string.manager_install_cancelled));
+                File apk = downloadManagerApk(mgr, rel);
+                if (managerInstallCancelled)
+                    throw new IOException(getString(R.string.manager_install_cancelled));
+                setInstallStatus(getString(R.string.manager_install_verifying));
+                verifyManagerApk(mgr, apk);
+                if (managerInstallCancelled)
+                    throw new IOException(getString(R.string.manager_install_cancelled));
+                setInstallStatus(getString(R.string.manager_install_opening));
+                final Uri uri = ApkFileProvider.uriFor(apk);
+                appendLog(getString(R.string.manager_install_log_done, apk.length(), apk.getName()));
+                ui.post(() -> {
+                    if (installDialog != null) installDialog.dismiss();
+                    launchManagerInstaller(mgr, uri);
+                });
+            } catch (Throwable t) {
+                if (managerInstallCancelled) {
+                    appendLog(getString(R.string.manager_install_log_cancel));
+                } else {
+                    String msg = t.getMessage() == null || t.getMessage().isEmpty()
+                            ? t.toString() : t.getMessage();
+                    appendLog(getString(R.string.manager_install_log_error, msg));
+                    ui.post(() -> toast(getString(R.string.manager_install_failed, msg)));
+                }
+            } finally {
+                final boolean cancelled = managerInstallCancelled;
+                ui.post(() -> {
+                    managerInstalling = false;
+                    if (installDialog != null) installDialog.dismiss();
+                    installStatus = null;
+                    if (cancelled) toast(getString(R.string.manager_install_cancelled));
+                });
+            }
+        }, "mgr-install").start();
+    }
+
+    private void showInstallProgress() {
+        if (installDialog != null && installDialog.isShowing()) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bg(C_CARD, 28));
+        box.setPadding(dp(24), dp(22), dp(24), dp(16));
+
+        TextView title = new TextView(this);
+        title.setText(getString(R.string.manager_install_progress_title));
+        title.setTextColor(C_TEXT);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        TextView status = new TextView(this);
+        status.setText(getString(R.string.manager_install_lookup));
+        status.setTextColor(C_VALUE);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        status.setGravity(Gravity.CENTER);
+        status.setLineSpacing(dp(3), 1f);
+        status.setPadding(0, dp(12), 0, dp(18));
+        box.addView(status);
+
+        Button cancel = new Button(this);
+        cancel.setText(getString(R.string.btn_cancel));
+        cancel.setAllCaps(false);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancel.setTextColor(C_TEXT);
+        cancel.setBackground(bg(0xFF333333, 14));
+        box.addView(cancel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setCancelable(true);
+        d.setOnCancelListener(x -> managerInstallCancelled = true);
+        d.setOnDismissListener(x -> {
+            if (installDialog == d) {
+                installDialog = null;
+                installStatus = null;
+            }
+        });
+        cancel.setOnClickListener(v -> {
+            managerInstallCancelled = true;
+            d.dismiss();
+        });
+        installDialog = d;
+        installStatus = status;
+        d.setContentView(box);
+        d.show();
+        styleDialog(d, Gravity.CENTER);
+    }
+
+    private void setInstallStatus(final String text) {
+        ui.post(() -> {
+            if (installStatus != null) installStatus.setText(text);
+        });
+    }
+
+    private static final class ReleaseAsset {
+        final String tag;
+        final String asset;
+        final String url;
+
+        ReleaseAsset(String tag, String asset, String url) {
+            this.tag = tag;
+            this.asset = asset;
+            this.url = url;
+        }
+    }
+
+    /**
+     * Finds the newest official APK for a manager.  The GitHub API is tried
+     * first (it tells stable and prerelease builds apart), but unauthenticated
+     * API calls are limited to 60 per hour per IP, so when the API is rate
+     * limited (HTTP 403/429) or fails we parse the public releases pages.
+     */
+    private ReleaseAsset resolveManagerRelease(ManagerInfo mgr) throws Exception {
+        try {
+            ReleaseAsset rel = resolveManagerReleaseApi(mgr);
+            if (rel != null) return rel;
+        } catch (Throwable ignored) {
+            // rate limit, timeout or API change -> public pages
+        }
+        return resolveManagerReleaseHtml(mgr);
+    }
+
+    private ReleaseAsset resolveManagerReleaseApi(ManagerInfo mgr) throws Exception {
+        // per_page=3 keeps the response small: some projects (KernelSU) attach
+        // very long changelogs to every release.
+        String api = "https://api.github.com/repos/" + mgr.repo + "/releases?per_page=3";
+        HttpURLConnection conn = openGet(api, "application/vnd.github+json", 15000, 30000);
+        try {
+            String text = readText(conn, 4 * 1024 * 1024);
+            JSONArray arr = new JSONArray(text);
+            // stable releases first, prereleases only as a fallback
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null || o.optBoolean("draft", false)) continue;
+                    boolean pre = o.optBoolean("prerelease", false);
+                    if (pre != (pass == 1)) continue;
+                    String tag = o.optString("tag_name", "");
+                    if (!mgr.tagPrefix.isEmpty() && !tag.startsWith(mgr.tagPrefix)) continue;
+                    JSONArray assets = o.optJSONArray("assets");
+                    if (assets == null) continue;
+                    List<String> names = new ArrayList<String>();
+                    Map<String, String> urls = new HashMap<String, String>();
+                    for (int j = 0; j < assets.length(); j++) {
+                        JSONObject a = assets.optJSONObject(j);
+                        if (a == null) continue;
+                        String name = a.optString("name", "");
+                        String url = a.optString("browser_download_url", "");
+                        if (name.isEmpty() || url.isEmpty()) continue;
+                        names.add(name);
+                        urls.put(name, url);
+                    }
+                    String picked = pickManagerAsset(names, mgr);
+                    if (picked == null) continue;
+                    String url = urls.get(picked);
+                    if (url != null && !url.isEmpty()) return new ReleaseAsset(tag, picked, url);
+                }
+            }
+            return null;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static final Pattern TAG_RE =
+            Pattern.compile("/releases/tag/([^\"?#\\s<>]+)");
+    private static final Pattern ASSET_RE =
+            Pattern.compile("/releases/download/[^/\"?#]+/([^\"?#]+)");
+
+    private ReleaseAsset resolveManagerReleaseHtml(ManagerInfo mgr) throws Exception {
+        String base = "https://github.com/" + mgr.repo;
+        String html;
+        HttpURLConnection conn = openGet(base + "/releases", "text/html", 15000, 30000);
+        try {
+            html = readText(conn, 4 * 1024 * 1024);
+        } finally {
+            conn.disconnect();
+        }
+        LinkedHashSet<String> tags = new LinkedHashSet<String>();
+        Matcher tm = TAG_RE.matcher(html);
+        while (tm.find() && tags.size() < 6) {
+            String tag = URLDecoder.decode(tm.group(1), "UTF-8");
+            if (!mgr.tagPrefix.isEmpty() && !tag.startsWith(mgr.tagPrefix)) continue;
+            tags.add(tag);
+        }
+        for (String tag : tags) {
+            String page;
+            String url = base + "/releases/expanded_assets/"
+                    + URLEncoder.encode(tag, "UTF-8").replace("+", "%20");
+            HttpURLConnection c2 = openGet(url, "text/html", 15000, 30000);
+            try {
+                page = readText(c2, 4 * 1024 * 1024);
+            } finally {
+                c2.disconnect();
+            }
+            List<String> names = new ArrayList<String>();
+            Matcher am = ASSET_RE.matcher(page);
+            while (am.find()) {
+                String name;
+                try {
+                    name = URLDecoder.decode(am.group(1), "UTF-8");
+                } catch (Throwable t) {
+                    name = am.group(1);
+                }
+                if (!names.contains(name)) names.add(name);
+            }
+            String picked = pickManagerAsset(names, mgr);
+            if (picked == null) continue;
+            String dl = base + "/releases/download/"
+                    + URLEncoder.encode(tag, "UTF-8").replace("+", "%20") + "/"
+                    + URLEncoder.encode(picked, "UTF-8").replace("+", "%20");
+            return new ReleaseAsset(tag, picked, dl);
+        }
+        return null;
+    }
+
+    private static String readText(HttpURLConnection conn, int maxBytes) throws Exception {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        try (InputStream in = conn.getInputStream()) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) {
+                if (buf.size() + n > maxBytes) throw new IOException("response too large");
+                buf.write(b, 0, n);
+            }
+        }
+        return buf.toString("UTF-8");
+    }
+
+    private static String pickManagerAsset(List<String> names, ManagerInfo mgr) {
+        String generic = null;
+        for (String name : names) {
+            String low = name.toLowerCase(Locale.US);
+            if (!low.endsWith(".apk")) continue;
+            if (low.contains("spoofed")) continue;
+            if (!mgr.assetMust.isEmpty() && !low.contains(mgr.assetMust)) continue;
+            if (!mgr.assetNot.isEmpty() && low.contains(mgr.assetNot)) continue;
+            boolean arm64 = low.contains("arm64");
+            boolean otherAbi = low.contains("armeabi") || low.contains("x86")
+                    || low.contains("riscv") || low.contains("mips");
+            if (arm64) return name;
+            if (!otherAbi && generic == null) generic = name;
+        }
+        return generic;
+    }
+
+    /** GET with manual redirect handling (GitHub release assets redirect to a CDN). */
+    private HttpURLConnection openGet(String url, String accept, int connectMs, int readMs)
+            throws Exception {
+        String cur = url;
+        for (int hop = 0; hop < 6; hop++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(cur).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestProperty("User-Agent", "RootMeIqooZ10/" + currentVersionName());
+            if (accept != null && !accept.isEmpty()) conn.setRequestProperty("Accept", accept);
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty())
+                    throw new IOException(getString(R.string.manager_install_http, code));
+                cur = new URL(new URL(cur), loc).toString();
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                conn.disconnect();
+                throw new IOException(getString(R.string.manager_install_http, code));
+            }
+            return conn;
+        }
+        throw new IOException(getString(R.string.manager_install_redirects));
+    }
+
+    private File downloadManagerApk(ManagerInfo mgr, ReleaseAsset rel) throws Exception {
+        File dir = ApkFileProvider.dir(this);
+        File[] old = dir.listFiles();
+        if (old != null) {
+            for (File f : old) {
+                if (f.isFile()) f.delete();
+            }
+        }
+        String safe = rel.asset.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safe.isEmpty() || safe.startsWith(".") || safe.contains("..")) safe = mgr.pkg + ".apk";
+        if (!safe.toLowerCase(Locale.US).endsWith(".apk")) safe += ".apk";
+        final File out = new File(dir, safe);
+        final File part = new File(dir, safe + ".part");
+        setInstallStatus(getString(R.string.manager_install_downloading, safe));
+        HttpURLConnection conn = openGet(rel.url, "*/*", 20000, 60000);
+        try {
+            long total = conn.getContentLengthLong();
+            long done = 0;
+            long lastUi = 0;
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream fos = new FileOutputStream(part)) {
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) {
+                    if (managerInstallCancelled)
+                        throw new IOException(getString(R.string.manager_install_cancelled));
+                    fos.write(b, 0, n);
+                    done += n;
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastUi >= 250 && total > 0) {
+                        lastUi = now;
+                        final int pct = (int) Math.min(100, done * 100 / total);
+                        setInstallStatus(getString(
+                                R.string.manager_install_downloading_pct, safe, pct));
+                    }
+                }
+            }
+            if (managerInstallCancelled)
+                throw new IOException(getString(R.string.manager_install_cancelled));
+            if (part.length() == 0) throw new IOException(getString(R.string.manager_install_empty));
+            if (!part.renameTo(out))
+                throw new IOException(getString(R.string.manager_install_store));
+            return out;
+        } catch (Throwable t) {
+            if (part.exists()) part.delete();
+            if (out.exists()) out.delete();
+            if (t instanceof Exception) throw (Exception) t;
+            throw new IOException(String.valueOf(t));
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private void verifyManagerApk(ManagerInfo mgr, File file) throws Exception {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] magic = new byte[2];
+            if (file.length() < 1024 || in.read(magic) < 2
+                    || magic[0] != 'P' || magic[1] != 'K') {
+                file.delete();
+                throw new IOException(getString(R.string.manager_install_empty));
+            }
+        }
+        android.content.pm.PackageInfo info =
+                getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+        if (info == null) {
+            file.delete();
+            throw new IOException(getString(R.string.manager_install_empty));
+        }
+        String actual = info.packageName == null ? "?" : info.packageName;
+        if (!mgr.pkg.equals(actual)) {
+            file.delete();
+            throw new IOException(getString(R.string.manager_install_wrong_pkg, actual, mgr.pkg));
+        }
+    }
+
+    private void launchManagerInstaller(ManagerInfo mgr, Uri uri) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, ApkFileProvider.MIME_APK);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.setClipData(ClipData.newRawUri("apk", uri));
+            appendLog(getString(R.string.manager_install_log_open, mgr.pkg));
+            startActivity(i);
+        } catch (Throwable t) {
+            String msg = t.getMessage() == null ? t.toString() : t.getMessage();
+            appendLog(getString(R.string.manager_install_log_error, msg));
+            toast(getString(R.string.manager_install_failed, msg));
+        }
     }
 
     private static String nz(String s) {

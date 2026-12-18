@@ -155,6 +155,38 @@
     <string name="manager_selected_missing">%1$s · not installed</string>
     <string name="glyph_check">✓</string>
 
+    <!-- Manager install prompt -->
+    <string name="manager_install_title">Manager not installed</string>
+    <string name="manager_install_body">%1$s (%2$s) is not installed on this device.\n\nDownload and install the official APK now?</string>
+    <string name="manager_install_body_page">%1$s (%2$s) is not installed on this device.\n\nNo automatic download is available for this manager. Open its page to download the APK manually?</string>
+    <string name="manager_install_btn_install">Install</string>
+    <string name="manager_install_btn_open_page">Open page</string>
+    <string name="manager_install_btn_select">Select without installing</string>
+    <string name="manager_install_progress_title">Installing manager</string>
+    <string name="manager_install_lookup">Looking up the latest official release…</string>
+    <string name="manager_install_downloading">Downloading %1$s…</string>
+    <string name="manager_install_downloading_pct">Downloading %1$s… %2$d%%</string>
+    <string name="manager_install_verifying">Checking the downloaded APK…</string>
+    <string name="manager_install_opening">Opening the system installer…</string>
+    <string name="manager_install_unknown_sources">Allow “Install unknown apps” for RootMeIqooZ10, then come back to continue.</string>
+    <string name="manager_install_unknown_sources_settings">Open settings</string>
+    <string name="manager_install_cancelled">Manager install cancelled</string>
+    <string name="manager_install_busy">a manager install is already running</string>
+    <string name="manager_install_failed">Manager install failed: %1$s</string>
+    <string name="manager_install_no_asset">No matching APK found in the recent GitHub releases — opening the releases page.</string>
+    <string name="manager_install_no_source">No automatic download is configured for this manager — opening the project page.</string>
+    <string name="manager_install_wrong_pkg">Downloaded APK is %1$s, expected %2$s</string>
+    <string name="manager_install_empty">downloaded file is empty or not an APK</string>
+    <string name="manager_install_http">HTTP %1$d</string>
+    <string name="manager_install_redirects">too many redirects</string>
+    <string name="manager_install_store">cannot store the downloaded APK</string>
+    <string name="manager_install_log_start">manager install: %1$s (%2$s)</string>
+    <string name="manager_install_log_release">manager release: %1$s · %2$s</string>
+    <string name="manager_install_log_done">manager APK ready (%1$d B): %2$s</string>
+    <string name="manager_install_log_open">opening system installer for %1$s</string>
+    <string name="manager_install_log_cancel">! manager install cancelled</string>
+    <string name="manager_install_log_error">! manager install error: %1$s</string>
+
     <!-- Update check -->
     <string name="action_update">Check for updates</string>
     <string name="action_update_sub">installed v%1$s · tap to check</string>

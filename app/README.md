@@ -1,4 +1,4 @@
-# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.6)
+# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.7)
 
 Runs `lpe` on the phone without a PC: commands are executed by Shizuku
 (uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Three
@@ -12,12 +12,20 @@ locales (Android resources, `res/values` / `res/values-ru`).
 ## What is inside
 
 - `AndroidManifest.xml` — `ShizukuProvider` (authority `org.rootme.iqooz10.shizuku`),
-  permissions `moe.shizuku.manager.permission.API_V23` and `INTERNET` (latest-release
-  check), `minSdk 30`, `targetSdk 36`.
+  permissions `moe.shizuku.manager.permission.API_V23`, `INTERNET` (latest-release
+  check and manager downloads) and `REQUEST_INSTALL_PACKAGES` (manager install on
+  request), `queries` for Shizuku and the known root managers, read-only
+  `ApkFileProvider` (authority `org.rootme.iqooz10.apkfiles`, not exported,
+  `grantUriPermissions`), `minSdk 30`, `targetSdk 36`.
 - `src/org/rootme/iqooz10/MainActivity.java` — all logic: status, gates, launch,
-  log streaming, Stop, binary installation.
-- `res/values/strings.xml` — English strings (143 keys);
-  `res/values-ru/strings.xml` — Russian translation (same 143 keys).
+  log streaming, Stop, binary installation, manager selection and manager
+  install flow.
+- `src/org/rootme/iqooz10/ApkFileProvider.java` — read-only `content://` provider
+  for downloaded manager APKs in `cacheDir/manager-apk/`, so the system package
+  installer gets a granted URI (`DISPLAY_NAME`/`SIZE` query, read-only
+  `openFile`, rejects path traversal).
+- `res/values/strings.xml` — English strings (173 keys);
+  `res/values-ru/strings.xml` — Russian translation (same 173 keys).
 - `res/mipmap-*` — launcher icon: legacy PNGs per density plus an adaptive icon
   (`mipmap-anydpi-v26/ic_launcher.xml`, white background, chip glyph foreground
   and a monochrome layer for themed icons); `icon.png` is a 512px preview.
@@ -56,7 +64,7 @@ copied from `../lpe` (old profile), `../lpe-g0f62335d` (iQOO Z10 5G OTA;
 `../lpe-new` is also accepted) or `../lpe-g74f250df` (iQOO Z10 Turbo Pro 6.6;
 `../lpe-pd2453` is also accepted) and is then verified. The script also
 compiles `res/` with `aapt2 compile`/`link --java` so `R.string.*` is generated
-for `javac`. The APK is version 1.6 (`versionCode 7`).
+for `javac`. The APK is version 1.7 (`versionCode 8`).
 
 ## Install
 
@@ -136,6 +144,22 @@ intentionally not translated.
    The choice is stored in app preferences, and the resolved package is written
    to `/data/local/tmp/su_manager_pkg` before probe/run; the launch
    confirmation shows it too.
+   If a listed manager is **not installed**, tapping it opens a
+   `Manager not installed` dialog with `Install`, `Select without installing`
+   and `Cancel`. `Install` stores the selection, checks
+   `canRequestPackageInstalls()` (if needed it opens the system
+   “Install unknown apps” screen and continues on return), looks up the latest
+   official release on GitHub (Releases API, with the public `releases` /
+   `expanded_assets` HTML pages as a fallback when the unauthenticated API is
+   rate-limited), downloads the arm64/generic APK to `cacheDir/manager-apk/`
+   (`*.part` while downloading, progress percentage, cancel button), verifies
+   the ZIP magic and that `getPackageArchiveInfo(...).packageName` matches the
+   selected package, and hands it to the system installer via
+   `Intent.ACTION_VIEW` + `content://` URI with a temporary read grant.
+   Spoofed KernelSU Next builds and non-arm64 ABI splits are skipped. Managers
+   without an official GitHub APK release (SukiSU Ultra legacy, KowSU /
+   SuperManager, KernelSU debug) show `Open page` instead and open their
+   download page in the browser.
 5. Updates — on start the app checks the latest GitHub release of this
    repository (HTTPS, `INTERNET`); when a newer version exists it shows an
    amber banner with a recommendation to update and a one-time dialog with
@@ -174,6 +198,11 @@ intentionally not translated.
   (`/data/local/tmp/su_manager_pkg`, default KernelSU), filtering out the
   antimagica stub; on a live PD2453 run without a manager APK the standard
   `/data/adb/ksud` path worked;
+- it does not install manager APKs silently: a requested manager APK is
+  downloaded from the project's official GitHub release, checked against the
+  expected package name and passed to the Android system installer, which asks
+  for confirmation; managers without an official GitHub APK release are opened
+  in the browser instead;
 - it does not auto-start or reboot the phone;
 - it does not work when Shizuku is running as root (uid 0): the LPE is
   pointless there, and the status card shows the server uid anyway.
@@ -206,8 +235,8 @@ intentionally not translated.
   `55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56`,
   652312 Б). Профиль выбирается точным совпадением полной строки `uname -r`;
   для неподдерживаемого ядра показывается «Неподдерживаемое ядро», а
-  установка/проверка/запуск отказывают с сообщением. Версия APK 1.6
-  (`versionCode 7`).
+  установка/проверка/запуск отказывают с сообщением. Версия APK 1.7
+  (`versionCode 8`).
 - Проверка обновлений: при старте приложение запрашивает последний релиз
   GitHub; если доступна более новая версия, показывается жёлтый баннер с
   рекомендацией обновить и однократное окно «Открыть релиз» / «Позже».
@@ -218,5 +247,18 @@ intentionally not translated.
   выбрать конкретный или ввести свой пакет. Выбор пишется в
   `/data/local/tmp/su_manager_pkg` перед `probe`/`run`, пакет показывается в
   подтверждении запуска.
+- Если выбранный из списка менеджер не установлен, приложение спрашивает
+  «Менеджер не установлен» с кнопками «Установить», «Выбрать без установки» и
+  «Отмена». «Установить» запоминает выбор, при необходимости открывает
+  системное разрешение «Установка неизвестных приложений» и по возвращении
+  продолжает, находит последний официальный релиз на GitHub (Releases API, а
+  при исчерпании лимита — публичные HTML-страницы релизов), скачивает
+  arm64/универсальный APK в `cacheDir/manager-apk/` с прогрессом и отменой,
+  проверяет, что это APK и что `packageName` совпадает с выбранным пакетом, и
+  открывает системный установщик через `content://`-URI (`ApkFileProvider`).
+  Spoofed-сборки KernelSU Next и не-arm64 сплиты пропускаются. Для менеджеров
+  без официального APK в GitHub-релизах (SukiSU Ultra legacy, KowSU /
+  SuperManager, KernelSU debug) кнопка меняется на «Открыть страницу» и
+  открывает страницу загрузки в браузере.
 - Лог — нижний лист, пишется в `/data/local/tmp/lpe/logs/app-*.log` и в logcat
   с тегом `RootMeIqooZ10`.

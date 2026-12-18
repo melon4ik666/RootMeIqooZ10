@@ -118,7 +118,11 @@ expected size and sha256:
    the first installed of KernelSU, KernelSU Next, FinaSU, SukiSU Ultra
    (including legacy package), ReSukiSU, KowSU / SuperManager and KernelSU debug;
    `Custom package…` accepts any package name. The choice is stored in app
-   preferences and written to `/data/local/tmp/su_manager_pkg`.
+   preferences and written to `/data/local/tmp/su_manager_pkg`. Picking a listed
+   manager that is not installed asks whether to install it: `Install`
+   downloads the latest official APK from GitHub (checking the package name)
+   and opens the system installer, or opens the project page for managers
+   without a GitHub APK release; `Select without installing` keeps the choice.
 5. `Probe` runs `lpe probe` (read-only). `Run` performs the exploit; the binary
    is extracted from the APK automatically if needed.
 6. The launcher refuses to run twice on the same boot (marker
@@ -206,7 +210,11 @@ Expected tail of a successful `run`:
   full `uname -r` match including `-4k`); the APK builds with all three assets
   verified, the PD2453 binary passed the full QEMU suite including a live
   late-load of a lab 6.6.127 dummy module, and it is now live-confirmed on an
-  iQOO Z10 Turbo Pro (PD2453).
+  iQOO Z10 Turbo Pro (PD2453). v1.7 asks whether to install a selected root
+  manager that is not installed, downloads its official GitHub APK (API with
+  HTML releases fallback, package-name check) and opens the system installer
+  via a read-only `ApkFileProvider`; managers without a GitHub APK release
+  open their page instead.
 
 ## Notes and limits
 
@@ -272,7 +280,12 @@ PD2453) под три ядра и APK-лаунчер, который запус�
   разрешение, ждёшь зелёную карточку «Готов», при необходимости выбираешь
   «Менеджер рута» (по умолчанию «Авто» — первый установленный форк KernelSU,
   можно указать свой пакет), затем «Проверить» и на холодной загрузке
-  «Запустить».
+  «Запустить». Если выбранный из списка менеджер не установлен, приложение
+  спрашивает, установить ли его: «Установить» скачивает последний официальный
+  APK с GitHub (с проверкой имени пакета) и открывает системный установщик,
+  «Выбрать без установки» оставляет выбор; для менеджеров без GitHub-релизов
+  (SukiSU Ultra legacy, KowSU / SuperManager, KernelSU debug) открывается
+  страница загрузки. Версия APK 1.7 (`versionCode 8`).
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); таймаут 180 с; «Остановить» убивает
   процесс по pid.

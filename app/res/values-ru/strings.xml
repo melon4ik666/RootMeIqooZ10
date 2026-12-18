@@ -155,6 +155,38 @@
     <string name="manager_selected_missing">%1$s · не установлен</string>
     <string name="glyph_check">✓</string>
 
+    <!-- Установка менеджера -->
+    <string name="manager_install_title">Менеджер не установлен</string>
+    <string name="manager_install_body">%1$s (%2$s) не установлен на устройстве.\n\nСкачать и установить официальный APK?</string>
+    <string name="manager_install_body_page">%1$s (%2$s) не установлен на устройстве.\n\nДля этого менеджера нет автоскачивания. Открыть страницу, чтобы скачать APK вручную?</string>
+    <string name="manager_install_btn_install">Установить</string>
+    <string name="manager_install_btn_open_page">Открыть страницу</string>
+    <string name="manager_install_btn_select">Выбрать без установки</string>
+    <string name="manager_install_progress_title">Установка менеджера</string>
+    <string name="manager_install_lookup">Ищу последний официальный релиз…</string>
+    <string name="manager_install_downloading">Скачиваю %1$s…</string>
+    <string name="manager_install_downloading_pct">Скачиваю %1$s… %2$d%%</string>
+    <string name="manager_install_verifying">Проверяю скачанный APK…</string>
+    <string name="manager_install_opening">Открываю системный установщик…</string>
+    <string name="manager_install_unknown_sources">Разрешите «Установку неизвестных приложений» для RootMeIqooZ10 и вернитесь, чтобы продолжить.</string>
+    <string name="manager_install_unknown_sources_settings">Открыть настройки</string>
+    <string name="manager_install_cancelled">Установка менеджера отменена</string>
+    <string name="manager_install_busy">установка менеджера уже выполняется</string>
+    <string name="manager_install_failed">Не удалось установить менеджер: %1$s</string>
+    <string name="manager_install_no_asset">В последних релизах GitHub нет подходящего APK — открываю страницу релизов.</string>
+    <string name="manager_install_no_source">Для этого менеджера автоскачивание не настроено — открываю страницу проекта.</string>
+    <string name="manager_install_wrong_pkg">Скачанный APK — %1$s, ожидался %2$s</string>
+    <string name="manager_install_empty">скачанный файл пуст или не является APK</string>
+    <string name="manager_install_http">HTTP %1$d</string>
+    <string name="manager_install_redirects">слишком много перенаправлений</string>
+    <string name="manager_install_store">не удалось сохранить скачанный APK</string>
+    <string name="manager_install_log_start">установка менеджера: %1$s (%2$s)</string>
+    <string name="manager_install_log_release">релиз менеджера: %1$s · %2$s</string>
+    <string name="manager_install_log_done">APK менеджера готов (%1$d B): %2$s</string>
+    <string name="manager_install_log_open">открываю системный установщик для %1$s</string>
+    <string name="manager_install_log_cancel">! установка менеджера отменена</string>
+    <string name="manager_install_log_error">! ошибка установки менеджера: %1$s</string>
+
     <!-- Проверка обновлений -->
     <string name="action_update">Проверить обновления</string>
     <string name="action_update_sub">установлена v%1$s · нажмите для проверки</string>
