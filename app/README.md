@@ -1,4 +1,4 @@
-# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.8-test.2)
+# RootMeIqooZ10 — lpe launcher APK via Shizuku (v1.8)
 
 Runs `lpe` on the phone without a PC: commands are executed by Shizuku
 (uid 2000, `u:r:shell:s0` — the same context as `adb shell`). Three
@@ -24,8 +24,8 @@ locales (Android resources, `res/values` / `res/values-ru`).
   for downloaded manager APKs in `cacheDir/manager-apk/`, so the system package
   installer gets a granted URI (`DISPLAY_NAME`/`SIZE` query, read-only
   `openFile`, rejects path traversal).
-- `res/values/strings.xml` — English strings (181 keys);
-  `res/values-ru/strings.xml` — Russian translation (same 181 keys).
+- `res/values/strings.xml` — English strings (175 keys);
+  `res/values-ru/strings.xml` — Russian translation (same 175 keys).
 - `res/mipmap-*` — launcher icon: legacy PNGs per density plus an adaptive icon
   (`mipmap-anydpi-v26/ic_launcher.xml`, white background, chip glyph foreground
   and a monochrome layer for themed icons); `icon.png` is a 512px preview.
@@ -64,7 +64,7 @@ copied from `../lpe` (old profile), `../lpe-g0f62335d` (iQOO Z10 5G OTA;
 `../lpe-new` is also accepted) or `../lpe-g74f250df` (iQOO Z10 Turbo Pro 6.6;
 `../lpe-pd2453` is also accepted) and is then verified. The script also
 compiles `res/` with `aapt2 compile`/`link --java` so `R.string.*` is generated
-for `javac`. The APK is version 1.8-test.2 (`versionCode 11`).
+for `javac`. The APK is version 1.8 (`versionCode 12`).
 
 ## Install
 
@@ -191,6 +191,13 @@ intentionally not translated.
 `disable` markers in the module directories — modules stay disabled until
 they are re-enabled in the root manager.
 
+Binary installation writes `lpe.tmp` and then atomically replaces `lpe`
+with `mv -f`, so it also works when `/data/local/tmp/lpe/lpe` is a
+root-owned leftover from `device-test/` (the Shizuku shell cannot
+overwrite that inode in place; previously this failed with `EPIPE`).
+On a `cat` failure the app reports `cat`'s stderr instead of a bare
+broken-pipe error.
+
 ### Log
 
 - "Show output" on — lines stream into the `Log` sheet in real time (the sheet
@@ -235,6 +242,11 @@ they are re-enabled in the root manager.
   создаёт маркер `disable` во всех `/data/adb/modules/*/`, кроме
   `ksu_antimagica_fix` (KernelSU Anti-Magica Fix, если он есть), и затем
   загружает модуль KernelSU. `Probe` модули не трогает.
+  Безопасный режим, как и в GhostLock, оставляет маркеры `disable` —
+  модули остаются отключёнными, пока их не включат в менеджере рута.
+- Установка бинарника пишет `lpe.tmp` и атомарно заменяет `lpe`
+  через `mv -f`, поэтому работает и поверх root-овского файла,
+  оставшегося от `device-test/` (раньше это давало `EPIPE`).
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); оба обходятся переключателями. Таймаут
   180 с, «Остановить» убивает процесс по pid.
@@ -250,8 +262,8 @@ they are re-enabled in the root manager.
   `7f692379331138c0f2fdf921fdd46e42532d97f5ad9aaf356baa0ae45d39eb85`,
   644120 Б). Профиль выбирается точным совпадением полной строки `uname -r`;
   для неподдерживаемого ядра показывается «Неподдерживаемое ядро», а
-  установка/проверка/запуск отказывают с сообщением. Версия APK 1.8-test.2
-  (`versionCode 11`).
+  установка/проверка/запуск отказывают с сообщением. Версия APK 1.8
+  (`versionCode 12`).
 - Проверка обновлений: при старте приложение запрашивает последний релиз
   GitHub; если доступна более новая версия, показывается жёлтый баннер с
   рекомендацией обновить и однократное окно «Открыть релиз» / «Позже».

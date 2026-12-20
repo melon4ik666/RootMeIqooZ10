@@ -184,6 +184,16 @@ Expected tail of a successful `run`:
   as expected; with the lab-only 6.6.127 dummy module stub
   (`KSUD_MODE=daemon-dummy`) `kernelsu` loads live, `ksud debug version`
   reports `Kernel Version: 1`, `enforce=Enforcing`, `child exit=0`.
+- QEMU safe mode check (all three profiles use the same `vr.c` built with the
+  `ksu_antimagica_fix` exception): with test module directories
+  `ksu_antimagica_fix` and `zygisk_vector` present, `run safemode` logged
+  `[safemode] keeping ksu_antimagica_fix`, `[safemode] disabled 1 module(s)`,
+  created `disable` only in `zygisk_vector`, then completed `ksud late-load`
+  (`late-load rc=0`, `[ksu] module live`, `child exit=0`).
+- On the device (iQOO Z10 5G, `g74d1702` kernel, APK v1.8-test.2): the
+  `Binary` action re-installed `lpe` over a root-owned leftover
+  (`бинарник установлен, sha256 OK`, `644120` B,
+  `ba4a79e5…`), and `Safe mode` worked end to end on the phone.
 - On the device (old `g74d1702` kernel): three late-load runs succeeded (module
   live, `ksud 3.3.2`, `exit=0`, no leftover stage files, clean dmesg), plus a
   run with Vector/NeoZygisk/mountify modules enabled.
@@ -219,9 +229,13 @@ Expected tail of a successful `run`:
   manager that is not installed, downloads its official GitHub APK (API with
   HTML releases fallback, package-name check) and opens the system installer
   via a read-only `ApkFileProvider`; managers without a GitHub APK release
-  open their page instead. The test build `v1.8-test.2` (`versionCode 11`)
-  adds the `Safe mode` switch (`lpe run safemode`) which disables all
-  modules except `ksu_antimagica_fix` before `ksud late-load`.
+  open their page instead. v1.8 (`versionCode 12`) adds the `Safe mode`
+  switch (`lpe run safemode`), which creates a `disable` marker in every
+  `/data/adb/modules/*/` directory except `ksu_antimagica_fix` before
+  `ksud late-load`, and fixes binary installation when the existing
+  `/data/local/tmp/lpe/lpe` is owned by root (the APK now writes
+  `lpe.tmp` and atomically replaces `lpe` with `mv -f`, avoiding the
+  `EPIPE` broken-pipe error).
 
 ## Notes and limits
 
@@ -292,7 +306,11 @@ PD2453) под три ядра и APK-лаунчер, который запус�
   APK с GitHub (с проверкой имени пакета) и открывает системный установщик,
   «Выбрать без установки» оставляет выбор; для менеджеров без GitHub-релизов
   (SukiSU Ultra legacy, KowSU / SuperManager, KernelSU debug) открывается
-  страница загрузки. Версия APK 1.8-test.2 (`versionCode 11`).
+  страница загрузки. Версия APK 1.8 (`versionCode 12`).
+- В v1.8 исправлена установка бинарника, если старый
+  `/data/local/tmp/lpe/lpe` принадлежит root: APK пишет `lpe.tmp` и
+  атомарно заменяет `lpe` через `mv -f` (ошибка `EPIPE (Broken pipe)` из
+  тестовой сборки устранена), а при ошибке показывает stderr от `cat`.
 - «Безопасный режим» (`Safe mode`, по умолчанию выключен) запускает
   `lpe run safemode` как в GhostLock: root-процесс создаёт маркер `disable`
   во всех каталогах `/data/adb/modules/*/`, кроме `ksu_antimagica_fix`
