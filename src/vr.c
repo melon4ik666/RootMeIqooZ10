@@ -37,9 +37,14 @@ int vr_disarm(unsigned long long task, unsigned long long slide, int spray)
 }
 
 /*
- * Safemode, exactly as timer-native implements it: the rooted child creates a
+ * Safemode, as timer-native/ghostlock implement it: the rooted child creates a
  * `disable` marker in every module directory before ksud late-loads.
+ *
+ * Keep ksu_antimagica_fix enabled when present: it skips the magica late-load
+ * (adbd restart) when kernelsu.ko is already loaded and prevents a manager
+ * freeze/reboot on cold start under temporary root.
  */
+#define SAFEMODE_KEEP_ID "ksu_antimagica_fix"
 void safemode_disable(void)
 {
     DIR *md = opendir("/data/adb/modules");
@@ -59,6 +64,10 @@ void safemode_disable(void)
             break;
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
             continue;
+        if (!strcmp(e->d_name, SAFEMODE_KEEP_ID)) {
+            wlog("[safemode] keeping %s\n", e->d_name);
+            continue;
+        }
         snprintf(path, sizeof(path), "/data/adb/modules/%s/disable", e->d_name);
         fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd < 0)

@@ -56,16 +56,16 @@ check_asset() {
 }
 
 check_asset lpe-g74d1702 \
-  128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c \
-  659672 \
+  ba4a79e5a1c5f804d3dfe5aca7650c7f93b49393e2b2fc6ba3b85485c75e6f02 \
+  644120 \
   ../lpe
 check_asset lpe-g0f62335d \
-  ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8 \
-  659672 \
+  8ff77fac8916a00890595cf4269a14274c1491e4e3b1af10884644ee0e1c3290 \
+  644120 \
   ../lpe-g0f62335d ../lpe-new
 check_asset lpe-g74f250df \
-  55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56 \
-  652312 \
+  7f692379331138c0f2fdf921fdd46e42532d97f5ad9aaf356baa0ae45d39eb85 \
+  644120 \
   ../lpe-g74f250df ../lpe-pd2453
 
 # --- shizuku jars ---------------------------------------------------------

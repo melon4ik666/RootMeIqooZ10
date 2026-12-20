@@ -94,9 +94,9 @@ cd app && ./build.sh    # → app/RootMeIqooZ10.apk
 expected size and sha256:
 
 ```
-659672 B  sha256 128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c  assets/lpe-g74d1702
-659672 B  sha256 ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8  assets/lpe-g0f62335d
-652312 B  sha256 55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56  assets/lpe-g74f250df
+644120 B  sha256 ba4a79e5a1c5f804d3dfe5aca7650c7f93b49393e2b2fc6ba3b85485c75e6f02  assets/lpe-g74d1702
+644120 B  sha256 8ff77fac8916a00890595cf4269a14274c1491e4e3b1af10884644ee0e1c3290  assets/lpe-g0f62335d
+644120 B  sha256 7f692379331138c0f2fdf921fdd46e42532d97f5ad9aaf356baa0ae45d39eb85  assets/lpe-g74f250df
 ```
 
 ## Usage
@@ -125,7 +125,12 @@ expected size and sha256:
    without a GitHub APK release; `Select without installing` keeps the choice.
 5. `Probe` runs `lpe probe` (read-only). `Run` performs the exploit; the binary
    is extracted from the APK automatically if needed.
-6. The launcher refuses to run twice on the same boot (marker
+6. `Safe mode` switch (off by default) runs `lpe run safemode`, following
+   GhostLock: before `ksud late-load` the rooted child creates a `disable`
+   marker in every `/data/adb/modules/*/` directory except
+   `ksu_antimagica_fix` (KernelSU Anti-Magica Fix) when present, then loads
+   the KernelSU module. `Probe` is not affected.
+7. The launcher refuses to run twice on the same boot (marker
    `/data/local/tmp/lpe/.last-run-boot`) and refuses when `kernelsu` is already
    live (`late-load` would be a no-op). Both gates can be overridden in the
    settings card. `Stop` kills the run by pid, and a 180 s timeout does the same.
@@ -214,7 +219,9 @@ Expected tail of a successful `run`:
   manager that is not installed, downloads its official GitHub APK (API with
   HTML releases fallback, package-name check) and opens the system installer
   via a read-only `ApkFileProvider`; managers without a GitHub APK release
-  open their page instead.
+  open their page instead. The test build `v1.8-test.2` (`versionCode 11`)
+  adds the `Safe mode` switch (`lpe run safemode`) which disables all
+  modules except `ksu_antimagica_fix` before `ksud late-load`.
 
 ## Notes and limits
 
@@ -285,7 +292,12 @@ PD2453) под три ядра и APK-лаунчер, который запус�
   APK с GitHub (с проверкой имени пакета) и открывает системный установщик,
   «Выбрать без установки» оставляет выбор; для менеджеров без GitHub-релизов
   (SukiSU Ultra legacy, KowSU / SuperManager, KernelSU debug) открывается
-  страница загрузки. Версия APK 1.7 (`versionCode 8`).
+  страница загрузки. Версия APK 1.8-test.2 (`versionCode 11`).
+- «Безопасный режим» (`Safe mode`, по умолчанию выключен) запускает
+  `lpe run safemode` как в GhostLock: root-процесс создаёт маркер `disable`
+  во всех каталогах `/data/adb/modules/*/`, кроме `ksu_antimagica_fix`
+  (KernelSU Anti-Magica Fix, если он есть), и затем загружает модуль
+  KernelSU через `ksud late-load`. На `probe` не влияет.
 - Гейты: отказ при уже загруженном `kernelsu` и при повторном запуске на той же
   загрузке (маркер `.last-run-boot`); таймаут 180 с; «Остановить» убивает
   процесс по pid.

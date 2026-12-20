@@ -95,6 +95,8 @@ public class MainActivity extends Activity {
     private static final String MARKER = DIR + "/.last-run-boot";
     private static final String PIDF = DIR + "/.run.pid";
     private static final String LOGDIR = DIR + "/logs";
+    private static final String ROOT_SCRIPT = DIR + "/root_logs.sh";
+    private static final String SDCARD_ROOT = "/sdcard/RootMeIqooZ10-logs";
     private static final String PKG_FILE = "/data/local/tmp/su_manager_pkg";
     private static final String UPDATE_API =
             "https://api.github.com/repos/melon4ik666/RootMeIqooZ10/releases/latest";
@@ -207,20 +209,20 @@ public class MainActivity extends Activity {
             new Profile(
                     "6.1.145-android14-11-g74d1702dab4d-ab14669069",
                     "lpe-g74d1702",
-                    "128042b1f405774f45977e3d36e3b378aeccbd6fc27ca57a6b39b66cbe0b442c",
-                    659672L,
+                    "ba4a79e5a1c5f804d3dfe5aca7650c7f93b49393e2b2fc6ba3b85485c75e6f02",
+                    644120L,
                     "g74d1702"),
             new Profile(
                     "6.1.145-android14-11-g0f62335d867d-ab16017550",
                     "lpe-g0f62335d",
-                    "ec0d7430febbdeac2b8ff43f4578e1f9f2ecf00a61f66c80e8fb61f7582d08c8",
-                    659672L,
+                    "8ff77fac8916a00890595cf4269a14274c1491e4e3b1af10884644ee0e1c3290",
+                    644120L,
                     "g0f62335d"),
             new Profile(
                     "6.6.127-android15-8-g74f250df7ca1-abogki587457014-4k",
                     "lpe-g74f250df",
-                    "55a98e1a2e30ffcc098f2608e7478c40019222f76913b5bd3317edf256892e56",
-                    652312L,
+                    "7f692379331138c0f2fdf921fdd46e42532d97f5ad9aaf356baa0ae45d39eb85",
+                    644120L,
                     "g74f250df"),
     };
 
@@ -277,6 +279,7 @@ public class MainActivity extends Activity {
     private View rowProbe;
     private View rowInstall;
     private Switch swShowLog;
+    private Switch swSafeMode;
     private Switch swLoaded;
     private Switch swSecond;
 
@@ -306,6 +309,7 @@ public class MainActivity extends Activity {
     private volatile boolean stopping;
     private volatile boolean refreshing;
     private final AtomicBoolean logDirty = new AtomicBoolean();
+    private final AtomicBoolean rootLogsTriggered = new AtomicBoolean();
     private volatile Process proc;
     private boolean askedPerm;
 
@@ -529,6 +533,10 @@ public class MainActivity extends Activity {
                     prefs.edit().putBoolean("showlog", c).apply();
                 });
         showLog = swShowLog.isChecked();
+        swSafeMode = switchRow(settings, getString(R.string.switch_safe_mode),
+                getString(R.string.switch_safe_mode_sub), prefs.getBoolean("safemode", false), (b, c) -> {
+                    prefs.edit().putBoolean("safemode", c).apply();
+                });
         swLoaded = switchRow(settings, getString(R.string.switch_ksu_loaded),
                 getString(R.string.switch_ksu_loaded_sub), false, null);
         swSecond = switchRow(settings, getString(R.string.switch_repeat_boot),
@@ -2271,8 +2279,15 @@ public class MainActivity extends Activity {
     }
 
     private void installBinarySync(Profile prof) throws Exception {
+        // Write to a temp file and rename: /data/local/tmp/lpe/lpe may be a
+        // root-owned leftover from device-test, which "cat > lpe" cannot
+        // overwrite as the Shizuku shell (EACCES -> EPIPE).  The directory is
+        // world-writable, so mv -f atomically replaces the old inode.
+        final String tmp = BIN + ".tmp";
         Process p = Shizuku.newProcess(new String[]{"sh", "-c",
-                        "mkdir -p " + DIR + " " + LOGDIR + " && cat > " + BIN + " && chmod 0755 " + BIN},
+                        "mkdir -p " + DIR + " " + LOGDIR + " && rm -f " + tmp +
+                        " && cat > " + tmp + " && chmod 0755 " + tmp +
+                        " && mv -f " + tmp + " " + BIN},
                 ENV, "/data/local/tmp");
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         Thread te = drain(p.getErrorStream(), err);
@@ -2288,7 +2303,20 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (IOException e) {
-            p.destroy();
+            // cat may exit before reading stdin (e.g. cannot create the file);
+            // prefer its stderr over the EPIPE from write().
+            try {
+                if (awaitExit(p, 5)) {
+                    te.join(2000);
+                    String e2 = err.toString("UTF-8").trim();
+                    if (!e2.isEmpty()) throw new IOException(e2);
+                } else {
+                    p.destroy();
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                p.destroy();
+            }
             throw e;
         }
         if (!awaitExit(p, 60)) {
@@ -2405,10 +2433,11 @@ public class MainActivity extends Activity {
         }
         final boolean allowLoaded = swLoaded.isChecked();
         final boolean allowSecond = swSecond.isChecked();
+        final boolean safeMode = swSafeMode != null && swSafeMode.isChecked();
 
         setBusy(true, null);
         setHero(C_AMBER_BG, C_AMBER, getString(R.string.hero_running_title),
-                getString(R.string.hero_running_sub, probe ? "probe" : "run"));
+                getString(R.string.hero_running_sub, probe ? "probe" : (safeMode ? "run safemode" : "run")));
         if (showLog && logDialog == null) openLogDialog();
 
         new Thread(() -> {
@@ -2478,7 +2507,7 @@ public class MainActivity extends Activity {
                     }
                 }
 
-                runProcess(probe ? "probe" : "run", boot, !probe);
+                runProcess(probe ? "probe" : (safeMode ? "run safemode" : "run"), boot, !probe);
             } catch (Throwable t) {
                 appendLog(getString(R.string.log_error, String.valueOf(t.getMessage())));
                 toast(String.valueOf(t.getMessage()));
@@ -2500,8 +2529,8 @@ public class MainActivity extends Activity {
 
         // read the pipes before anything else, otherwise a chatty lpe fills the
         // 64 KB pipe buffer and blocks while we are still writing the marker
-        Thread t1 = stream(p.getInputStream());
-        Thread t2 = stream(p.getErrorStream());
+        Thread t1 = stream(p.getInputStream(), writeMarker);
+        Thread t2 = stream(p.getErrorStream(), false);
 
         try {
             if (writeMarker && boot != null && !boot.isEmpty()) {
@@ -2540,6 +2569,8 @@ public class MainActivity extends Activity {
                     root = logBuf.indexOf("child report uid=0") >= 0;
                 }
                 if (rc == 0 && live) {
+                    // fallback in case the "module live" line was coalesced/missed
+                    startRootLogDump();
                     setHero(C_GREEN_BG, C_GREEN, getString(R.string.hero_root_title),
                             getString(root ? R.string.hero_root_sub_uid : R.string.hero_root_sub));
                 } else {
@@ -2567,17 +2598,160 @@ public class MainActivity extends Activity {
         }
     }
 
-    private Thread stream(final InputStream in) {
+    private Thread stream(final InputStream in, final boolean triggerRootLogs) {
         Thread t = new Thread(() -> {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
                 String line;
-                while ((line = r.readLine()) != null) appendLog(line);
+                while ((line = r.readLine()) != null) {
+                    appendLog(line);
+                    // Test build: grab the logs the instant KernelSU is live,
+                    // without waiting for the rest of the lpe script to finish.
+                    if (triggerRootLogs && line.contains("[ksu] module live")) {
+                        startRootLogDump();
+                    }
+                }
             } catch (IOException ignored) {
             }
         });
         t.setDaemon(true);
         t.start();
         return t;
+    }
+
+    // ----------------------------------------------------- test diagnostics ---
+
+    /**
+     * Test build only: starts the root log dump as soon as root is available.
+     * Idempotent - the "module live" stream line and the post-run fallback may
+     * both call it.
+     */
+    private void startRootLogDump() {
+        if (!rootLogsTriggered.compareAndSet(false, true)) return;
+        final String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+        final String stage = LOGDIR + "/root-" + ts;
+        final String dest = SDCARD_ROOT + "/" + ts;
+        appendLog(getString(R.string.log_rootlogs_start, dest));
+        new Thread(() -> collectRootLogs(ts, stage, dest), "root-logs").start();
+    }
+
+    private byte[] readAsset(String name) throws Exception {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toByteArray();
+        }
+    }
+
+    /** Write a file on the device via the Shizuku shell (not root). */
+    private void writeRemoteFile(String path, byte[] data, int timeoutSec,
+                                 boolean executable) throws Exception {
+        Process p = shell("cat > " + path + (executable ? " && chmod 0755 " + path : ""));
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        Thread te = drain(p.getErrorStream(), err);
+        Thread to = drain(p.getInputStream(), new ByteArrayOutputStream());
+        try (OutputStream out = p.getOutputStream()) {
+            out.write(data);
+        } catch (IOException e) {
+            p.destroy();
+            throw e;
+        }
+        if (!awaitExit(p, timeoutSec)) {
+            p.destroy();
+            throw new IOException("write timeout: " + path);
+        }
+        te.join(2000);
+        to.join(2000);
+        int rc = exitCode(p);
+        String e = err.toString("UTF-8").trim();
+        if (rc != 0) {
+            throw new IOException("write exit=" + rc + (e.isEmpty() ? "" : " " + e));
+        }
+    }
+
+    private void collectRootLogs(final String ts, final String stage, final String dest) {
+        final long t0 = SystemClock.elapsedRealtime();
+        try {
+            byte[] script = readAsset("root_logs.sh");
+            writeRemoteFile(ROOT_SCRIPT, script, 20, true);
+
+            // Wait briefly for KernelSU's su to answer (late-load has just
+            // finished; --allow-shell lets the Shizuku shell use su).
+            boolean ready = false;
+            String lastSu = "";
+            for (int i = 0; i < 15; i++) {
+                try {
+                    String out = exec("su -c 'id' 2>&1", 8).trim();
+                    lastSu = out;
+                    if (out.contains("uid=0")) {
+                        ready = true;
+                        break;
+                    }
+                } catch (Throwable t) {
+                    lastSu = String.valueOf(t.getMessage());
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            if (!ready) {
+                throw new IOException(getString(R.string.log_rootlogs_su_fail, lastSu));
+            }
+
+            String out = exec("su -c 'sh " + ROOT_SCRIPT + " " + stage + "'", 220);
+            for (String line : out.split("\n")) {
+                if (!line.trim().isEmpty()) appendLog(line.trim());
+            }
+
+            String staged = exec("find " + stage + " -type f 2>/dev/null | wc -l", 20).trim();
+            if (staged.isEmpty() || "0".equals(staged)) {
+                throw new IOException("no files collected in " + stage);
+            }
+
+            // Copy the staging tree to shared storage. The shell can write
+            // /sdcard; if that fails for any reason, retry the copy as root.
+            String cpOut = exec("rm -rf " + dest + " && mkdir -p " + SDCARD_ROOT +
+                    " && cp -r " + stage + " " + dest + " && echo COPY_OK", 120);
+            if (!cpOut.contains("COPY_OK")) {
+                String cpRoot = exec("su -c 'rm -rf " + dest + " && mkdir -p " +
+                        SDCARD_ROOT + " && cp -r " + stage + " " + dest +
+                        " && chmod -R a+rwX " + dest + " && echo COPY_OK' 2>&1", 120);
+                if (!cpRoot.contains("COPY_OK")) {
+                    throw new IOException("copy to sdcard failed: " + cpOut.trim() +
+                            " / " + cpRoot.trim());
+                }
+            }
+
+            String info = "RootMeIqooZ10 root log bundle (test build)\n" +
+                    "app_version: " + currentVersionName() + "\n" +
+                    "timestamp: " + ts + "\n" +
+                    "destination: " + dest + "\n" +
+                    "staging: " + stage + "\n" +
+                    "model: " + nz(stModel) + "\n" +
+                    "kernel: " + nz(stKernel) + "\n" +
+                    "boot_id: " + nz(stBoot) + "\n" +
+                    "shizuku_uid: " + nz(stUid) + "\n" +
+                    "shizuku_ctx: " + nz(stCtx) + "\n" +
+                    "marker: " + nz(stMarker) + "\n" +
+                    "trigger: lpe output '[ksu] module live'\n" +
+                    "collect_ms: " + (SystemClock.elapsedRealtime() - t0) + "\n";
+            writeRemoteFile(dest + "/run-info.txt", info.getBytes("UTF-8"), 20, false);
+            writeRemoteFile(dest + "/app.log", logText().getBytes("UTF-8"), 20, false);
+
+            String files = exec("find " + dest + " -type f 2>/dev/null | wc -l", 20).trim();
+            long dt = SystemClock.elapsedRealtime() - t0;
+            appendLog(getString(R.string.log_rootlogs_done, dest, files,
+                    String.format(Locale.US, "%.1f", dt / 1000.0)));
+            toast(getString(R.string.toast_rootlogs_saved, dest));
+        } catch (Throwable t) {
+            String msg = String.valueOf(t.getMessage());
+            appendLog(getString(R.string.log_rootlogs_failed, msg));
+            toast(getString(R.string.toast_rootlogs_failed, msg));
+        }
     }
 
     private void dumpLog() {

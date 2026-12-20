@@ -46,6 +46,8 @@
     <string name="switch_ksu_loaded_sub">разрешить no-op late-load</string>
     <string name="switch_repeat_boot">Повтор на этой загрузке</string>
     <string name="switch_repeat_boot_sub">игнорировать маркер boot_id</string>
+    <string name="switch_safe_mode">Безопасный режим</string>
+    <string name="switch_safe_mode_sub">отключить все модули кроме ksu_antimagica_fix перед загрузкой KernelSU</string>
 
     <!-- Action rows -->
     <string name="action_more">Дополнительно</string>
@@ -73,6 +75,10 @@
     <string name="log_save_timeout">! лог не сохранён: таймаут записи</string>
     <string name="log_save_exit">! лог не сохранён: exit=%1$d%2$s</string>
     <string name="log_save_error">! не смог сохранить лог: %1$s</string>
+    <string name="log_rootlogs_start">root получен — собираю логи в %1$s…</string>
+    <string name="log_rootlogs_su_fail">! сбор логов: su не стал доступен: %1$s</string>
+    <string name="log_rootlogs_done">логи root сохранены: %1$s (%2$s файлов, %3$s с)</string>
+    <string name="log_rootlogs_failed">! не удалось собрать логи root: %1$s</string>
 
     <!-- Toasts / permissions -->
     <string name="toast_perm_granted">Разрешение Shizuku выдано</string>
@@ -85,6 +91,8 @@
     <string name="toast_already_running">уже выполняется</string>
     <string name="toast_done">готово</string>
     <string name="toast_exit">exit=%1$d</string>
+    <string name="toast_rootlogs_saved">Логи сохранены в %1$s</string>
+    <string name="toast_rootlogs_failed">Не удалось собрать логи: %1$s</string>
 
     <!-- Values -->
     <string name="value_dash">—</string>
